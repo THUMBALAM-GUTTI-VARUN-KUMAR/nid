@@ -15,18 +15,18 @@ class FeatureTracker:
 
     def __init__(
         self,
-        max_features: int = 350,
-        min_features_threshold: int = 120,
+        max_features: int = 150,
+        min_features_threshold: int = 60,
         quality_level: float = 0.01,
-        min_distance: float = 10.0,
-        win_size: Tuple[int, int] = (21, 21),
-        max_level: int = 3,
+        min_distance: float = 12.0,
+        win_size: Tuple[int, int] = (15, 15),
+        max_level: int = 2,
         fb_threshold: float = 1.0,
     ):
         """Initialize the feature tracker.
 
         Args:
-            max_features: Maximum number of features to track simultaneously.
+            max_features: Maximum number of features to track simultaneously (150 for CPU real-time).
             min_features_threshold: Replenish features if tracked count drops below this.
             quality_level: Parameter characterizing minimal accepted quality of corners.
             min_distance: Minimum distance between detected corners (in pixels).
@@ -45,7 +45,7 @@ class FeatureTracker:
         self.lk_params = dict(
             winSize=self.win_size,
             maxLevel=self.max_level,
-            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01),
+            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 15, 0.02),
         )
 
         self.prev_gray: Optional[np.ndarray] = None

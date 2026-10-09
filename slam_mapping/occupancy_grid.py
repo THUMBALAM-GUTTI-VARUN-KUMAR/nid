@@ -112,13 +112,21 @@ class OccupancyGrid2D:
                 if self.hits[last_z, last_x] >= 2 or self.grid[last_z, last_x] == -1:
                     self.grid[last_z, last_x] = 100
 
-    def add_landmarks(self, sensor_pos: Tuple[float, float, float], landmarks_3d: np.ndarray) -> None:
+    def add_landmarks(self, sensor_pos: Tuple[float, float, float], landmarks_3d: np.ndarray, max_rays: int = 35) -> None:
         """Project 3D landmarks into 2D ground plane and perform raycasting."""
+        if len(landmarks_3d) == 0:
+            return
         cam_x, _, cam_z = sensor_pos
 
-        for pt in landmarks_3d:
+        # Subsample rays to ensure lightweight CPU execution
+        if len(landmarks_3d) > max_rays:
+            step = max(1, len(landmarks_3d) // max_rays)
+            pts = landmarks_3d[::step]
+        else:
+            pts = landmarks_3d
+
+        for pt in pts:
             pt_x, pt_y, pt_z = pt[0], pt[1], pt[2]
-            # Height filter: filter out ceiling points if desired, focus on obstacles at flight level
             self.update_ray(cam_x, cam_z, pt_x, pt_z)
 
     def render_map_image(

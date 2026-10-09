@@ -27,9 +27,10 @@ def generate_launch_description():
             'fy': 500.0,
             'cx': 320.0,
             'cy': 180.0,
-            'max_features': 350,
-            'min_features': 120,
+            'max_features': 150,
+            'min_features': 60,
             'grid_resolution': 0.35,
+            'step_scale': 0.05,
             'map_publish_frequency_hz': 1.0,
         }],
     )

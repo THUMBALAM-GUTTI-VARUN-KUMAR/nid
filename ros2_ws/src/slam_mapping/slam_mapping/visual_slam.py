@@ -29,9 +29,9 @@ class VisualSLAM:
         fy: float = 500.0,
         cx: float = 320.0,
         cy: float = 180.0,
-        max_features: int = 350,
-        min_features: int = 120,
-        keyframe_parallax_px: float = 18.0,
+        max_features: int = 150,
+        min_features: int = 60,
+        keyframe_parallax_px: float = 20.0,
         grid_resolution: float = 0.35,
         step_scale: float = 0.05,
     ):

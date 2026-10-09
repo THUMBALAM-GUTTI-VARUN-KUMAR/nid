@@ -79,8 +79,8 @@ class SlamMappingNode(Node):
         self.declare_parameter('fy', 500.0)
         self.declare_parameter('cx', 320.0)
         self.declare_parameter('cy', 180.0)
-        self.declare_parameter('max_features', 350)
-        self.declare_parameter('min_features', 120)
+        self.declare_parameter('max_features', 150)
+        self.declare_parameter('min_features', 60)
         self.declare_parameter('grid_resolution', 0.35)
         self.declare_parameter('step_scale', 0.05)
         self.declare_parameter('map_publish_frequency_hz', 1.0)
@@ -98,7 +98,7 @@ class SlamMappingNode(Node):
         self.map_frame = self.get_parameter('map_frame_id').value
         self.base_frame = self.get_parameter('base_frame_id').value
 
-        self.get_logger().info(f'Initializing Visual SLAM Engine (CPU-optimized, step_scale={step_scale}m/frame)...')
+        self.get_logger().info(f'Initializing Visual SLAM Engine (CPU-optimized, step_scale={step_scale}m/frame, features={max_feat})...')
         self.slam = VisualSLAM(
             fx=fx, fy=fy, cx=cx, cy=cy,
             max_features=max_feat,
@@ -108,6 +108,7 @@ class SlamMappingNode(Node):
         )
 
         self.frame_count = 0
+        self.is_processing = False
 
         # Sensor QoS Profile (Best Effort for high-throughput video)
         sensor_qos = QoSProfile(
@@ -149,96 +150,103 @@ class SlamMappingNode(Node):
         pass
 
     def image_callback(self, msg: Image):
-        """Process incoming raw camera frames."""
-        self.frame_count += 1
-        timestamp_sec = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        """Process incoming raw camera frames with non-blocking frame drop for high FPS."""
+        if self.is_processing:
+            return  # Drop incoming frame while worker is busy to prevent latency buildup
 
-        # Direct buffer conversion to numpy BGR
-        h, w = msg.height, msg.width
-        if msg.encoding in ['bgr8', 'rgb8']:
-            frame_raw = np.frombuffer(msg.data, dtype=np.uint8).reshape((h, w, 3))
-            frame_bgr = frame_raw if msg.encoding == 'bgr8' else cv2.cvtColor(frame_raw, cv2.COLOR_RGB2BGR)
-        elif msg.encoding == 'mono8':
-            gray = np.frombuffer(msg.data, dtype=np.uint8).reshape((h, w))
-            frame_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
-        else:
-            try:
-                frame_bgr = np.frombuffer(msg.data, dtype=np.uint8).reshape((h, w, 3))
-            except Exception as e:
-                self.get_logger().error(f"Image decode error: {e}")
-                return
+        self.is_processing = True
+        try:
+            self.frame_count += 1
+            timestamp_sec = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
 
-        # Process through SLAM pipeline
-        success, inlier_mask, status, metrics = self.slam.process_frame(
-            frame_bgr, self.frame_count, timestamp_sec
-        )
+            # Direct buffer conversion to numpy BGR
+            h, w = msg.height, msg.width
+            if msg.encoding in ['bgr8', 'rgb8']:
+                frame_raw = np.frombuffer(msg.data, dtype=np.uint8).reshape((h, w, 3))
+                frame_bgr = frame_raw if msg.encoding == 'bgr8' else cv2.cvtColor(frame_raw, cv2.COLOR_RGB2BGR)
+            elif msg.encoding == 'mono8':
+                gray = np.frombuffer(msg.data, dtype=np.uint8).reshape((h, w))
+                frame_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+            else:
+                try:
+                    frame_bgr = np.frombuffer(msg.data, dtype=np.uint8).reshape((h, w, 3))
+                except Exception as e:
+                    self.get_logger().error(f"Image decode error: {e}")
+                    return
 
-        pos_rel = metrics["position"]
-        R_wc = self.slam.vo.R_wc
+            # Process through SLAM pipeline
+            success, inlier_mask, status, metrics = self.slam.process_frame(
+                frame_bgr, self.frame_count, timestamp_sec
+            )
 
-        # Standard ROS FLU frame:
-        # Camera +Z (Forward) -> ROS +X
-        # Camera +X (Right)   -> ROS -Y
-        # Camera +Y (Down)    -> ROS -Z
-        x_ros = pos_rel[2]
-        y_ros = -pos_rel[0]
-        z_ros = -pos_rel[1]
+            pos_rel = metrics["position"]
+            R_wc = self.slam.vo.R_wc
 
-        # Convert rotation matrix to ROS frame and orientation quaternion
-        R_ros = np.array([
-            [R_wc[2, 2], -R_wc[0, 2], -R_wc[1, 2]],
-            [-R_wc[2, 0], R_wc[0, 0], R_wc[1, 0]],
-            [-R_wc[2, 1], R_wc[0, 1], R_wc[1, 1]],
-        ])
-        quat = rotation_matrix_to_quaternion(R_ros)
+            # Standard ROS FLU frame:
+            # Camera +Z (Forward) -> ROS +X
+            # Camera +X (Right)   -> ROS -Y
+            # Camera +Y (Down)    -> ROS -Z
+            x_ros = pos_rel[2]
+            y_ros = -pos_rel[0]
+            z_ros = -pos_rel[1]
 
-        # 1. Publish /visual_slam/pose
-        pose_msg = PoseStamped()
-        pose_msg.header.stamp = msg.header.stamp
-        pose_msg.header.frame_id = self.map_frame
-        pose_msg.pose.position.x = float(x_ros)
-        pose_msg.pose.position.y = float(y_ros)
-        pose_msg.pose.position.z = float(z_ros)
-        pose_msg.pose.orientation = quat
-        self.pose_pub.publish(pose_msg)
+            # Convert rotation matrix to ROS frame and orientation quaternion
+            R_ros = np.array([
+                [R_wc[2, 2], -R_wc[0, 2], -R_wc[1, 2]],
+                [-R_wc[2, 0], R_wc[0, 0], R_wc[1, 0]],
+                [-R_wc[2, 1], R_wc[0, 1], R_wc[1, 1]],
+            ])
+            quat = rotation_matrix_to_quaternion(R_ros)
 
-        # 2. Accumulate & Publish /visual_slam/trajectory
-        self.path_msg.header.stamp = msg.header.stamp
-        self.path_msg.poses.append(pose_msg)
-        if len(self.path_msg.poses) > 500:
-            self.path_msg.poses.pop(0)
-        self.path_pub.publish(self.path_msg)
+            # 1. Publish /visual_slam/pose
+            pose_msg = PoseStamped()
+            pose_msg.header.stamp = msg.header.stamp
+            pose_msg.header.frame_id = self.map_frame
+            pose_msg.pose.position.x = float(x_ros)
+            pose_msg.pose.position.y = float(y_ros)
+            pose_msg.pose.position.z = float(z_ros)
+            pose_msg.pose.orientation = quat
+            self.pose_pub.publish(pose_msg)
 
-        # 3. Broadcast TF transform (map -> base_link)
-        tf_msg = TransformStamped()
-        tf_msg.header.stamp = msg.header.stamp
-        tf_msg.header.frame_id = self.map_frame
-        tf_msg.child_frame_id = self.base_frame
-        tf_msg.transform.translation.x = float(x_ros)
-        tf_msg.transform.translation.y = float(y_ros)
-        tf_msg.transform.translation.z = float(z_ros)
-        tf_msg.transform.rotation = quat
-        self.tf_broadcaster.sendTransform(tf_msg)
+            # 2. Accumulate & Publish /visual_slam/trajectory
+            self.path_msg.header.stamp = msg.header.stamp
+            self.path_msg.poses.append(pose_msg)
+            if len(self.path_msg.poses) > 500:
+                self.path_msg.poses.pop(0)
+            self.path_pub.publish(self.path_msg)
 
-        # 4. Publish /visual_slam/status
-        diag = DiagnosticStatus()
-        diag.name = "visual_slam"
-        diag.hardware_id = "drone_monocular_camera"
-        if "OK" in status:
-            diag.level = DiagnosticStatus.OK
-        elif "STATIONARY" in status or "REPLENISHED" in status:
-            diag.level = DiagnosticStatus.WARN
-        else:
-            diag.level = DiagnosticStatus.ERROR
-        diag.message = status
-        diag.values = [
-            KeyValue(key="inliers", value=str(metrics["inliers"])),
-            KeyValue(key="features", value=str(metrics["num_features"])),
-            KeyValue(key="keyframes", value=str(metrics["total_keyframes"])),
-            KeyValue(key="landmarks_3d", value=str(metrics["total_3d_landmarks"])),
-            KeyValue(key="grid_explored_pct", value=f"{metrics['grid_explored_pct']:.1f}%"),
-        ]
-        self.status_pub.publish(diag)
+            # 3. Broadcast TF transform (map -> base_link)
+            tf_msg = TransformStamped()
+            tf_msg.header.stamp = msg.header.stamp
+            tf_msg.header.frame_id = self.map_frame
+            tf_msg.child_frame_id = self.base_frame
+            tf_msg.transform.translation.x = float(x_ros)
+            tf_msg.transform.translation.y = float(y_ros)
+            tf_msg.transform.translation.z = float(z_ros)
+            tf_msg.transform.rotation = quat
+            self.tf_broadcaster.sendTransform(tf_msg)
+
+            # 4. Publish /visual_slam/status
+            diag = DiagnosticStatus()
+            diag.name = "visual_slam"
+            diag.hardware_id = "drone_monocular_camera"
+            if "OK" in status:
+                diag.level = DiagnosticStatus.OK
+            elif "STATIONARY" in status or "REPLENISHED" in status:
+                diag.level = DiagnosticStatus.WARN
+            else:
+                diag.level = DiagnosticStatus.ERROR
+            diag.message = status
+            diag.values = [
+                KeyValue(key="inliers", value=str(metrics["inliers"])),
+                KeyValue(key="features", value=str(metrics["num_features"])),
+                KeyValue(key="keyframes", value=str(metrics["total_keyframes"])),
+                KeyValue(key="landmarks_3d", value=str(metrics["total_3d_landmarks"])),
+                KeyValue(key="grid_explored_pct", value=f"{metrics['grid_explored_pct']:.1f}%"),
+            ]
+            self.status_pub.publish(diag)
+        finally:
+            self.is_processing = False
 
     def publish_map(self):
         """Publish /map OccupancyGrid message."""
