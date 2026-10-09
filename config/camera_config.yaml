@@ -1,0 +1,46 @@
+# Camera and Processing Configuration for NIDAR AirMouse Visual Odometry
+
+camera:
+  # Monocular camera model: standard pinhole
+  # NOTE: When running on uncalibrated video, nominal focal length and optical center
+  # are approximated based on resolution. Scale is relative / uncalibrated.
+  width: 640
+  height: 360
+  fx: 500.0
+  fy: 500.0
+  cx: 320.0
+  cy: 180.0
+  distortion_coefficients: [0.0, 0.0, 0.0, 0.0, 0.0]
+
+processing:
+  # Frame decimation: skip N frames (0 = process every frame)
+  skip_frames: 0
+  # Max processing rate (FPS cap, set to 0 for unlimited)
+  max_fps: 30
+
+tracking:
+  # Method: "GFTT_KLT" (Shi-Tomasi + Lucas-Kanade Optical Flow) or "ORB"
+  # GFTT_KLT is recommended for low-end CPU: highly efficient and smooth temporal tracking
+  method: "GFTT_KLT"
+  max_features: 350
+  min_features_threshold: 120
+  quality_level: 0.01
+  min_distance: 10.0
+  klt_win_size: [21, 21]
+  klt_max_level: 3
+
+odometry:
+  # Essential matrix RANSAC parameters
+  ransac_prob: 0.999
+  ransac_threshold_px: 1.0
+  min_inliers_count: 25
+  min_inlier_ratio: 0.35
+  # Minimum average feature displacement (pixels) to avoid degenerate pose recovery
+  min_mean_flow_px: 0.8
+
+visualization:
+  show_live_window: true
+  map_canvas_size: [500, 500]
+  trajectory_scale_factor: 15.0 # Canvas pixel scale for relative uncalibrated units
+  save_trajectory_csv: true
+  trajectory_output_path: "data/trajectory_output.csv"
