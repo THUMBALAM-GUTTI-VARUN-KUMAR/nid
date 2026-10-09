@@ -55,10 +55,10 @@ class VideoPublisherNode(Node):
         ret, frame = self.cap.read()
         if not ret or frame is None:
             if self.loop and not self.is_cam:
-                self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                return
-            else:
-                self.get_logger().info("End of video stream reached.")
+                self.cap.release()
+                self.cap = cv2.VideoCapture(self.source)
+                ret, frame = self.cap.read()
+            if not ret or frame is None:
                 return
 
         self.frame_id += 1

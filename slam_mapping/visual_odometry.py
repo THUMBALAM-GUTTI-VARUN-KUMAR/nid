@@ -28,6 +28,7 @@ class VisualOdometry:
         min_inliers_count: int = 25,
         min_inlier_ratio: float = 0.35,
         min_mean_flow_px: float = 0.8,
+        step_scale: float = 0.05,
     ):
         """Initialize the Visual Odometry pipeline.
 
@@ -39,6 +40,7 @@ class VisualOdometry:
             min_inliers_count: Minimum RANSAC inliers to accept motion step.
             min_inlier_ratio: Minimum ratio of inliers to total tracked points.
             min_mean_flow_px: Minimum average pixel flow to compute translation (guards stationary frames).
+            step_scale: Metric translation step scale per frame (default: 0.05m ~ 5cm for indoor drone).
         """
         self.K = np.array([
             [fx, 0.0, cx],
@@ -51,6 +53,7 @@ class VisualOdometry:
         self.min_inliers_count = min_inliers_count
         self.min_inlier_ratio = min_inlier_ratio
         self.min_mean_flow_px = min_mean_flow_px
+        self.step_scale = step_scale
 
         # Cumulative pose in World frame (Camera-to-World)
         # World convention: +X = Right, +Y = Down, +Z = Forward
@@ -187,8 +190,8 @@ class VisualOdometry:
 
         # Relative unit translation in camera frame:
         # Note: in monocular VO without IMU scale, ||t_rel|| is normalized to 1.0 unit.
-        # Scale step is normalized to 1.0 relative unit.
-        step_scale = 1.0
+        # Scale step is scaled to step_scale (e.g. 0.05m per frame).
+        step_scale = self.step_scale
 
         # Update World Pose:
         # t_wc(k) = t_wc(k-1) + R_wc(k-1) * (step_scale * t_rel)

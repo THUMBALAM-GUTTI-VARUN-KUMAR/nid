@@ -33,6 +33,7 @@ class VisualSLAM:
         min_features: int = 120,
         keyframe_parallax_px: float = 18.0,
         grid_resolution: float = 0.35,
+        step_scale: float = 0.05,
     ):
         self.K = np.array([
             [fx, 0.0, cx],
@@ -47,6 +48,7 @@ class VisualSLAM:
 
         self.vo = VisualOdometry(
             fx=fx, fy=fy, cx=cx, cy=cy,
+            step_scale=step_scale,
         )
 
         self.kf_manager = KeyframeManager(

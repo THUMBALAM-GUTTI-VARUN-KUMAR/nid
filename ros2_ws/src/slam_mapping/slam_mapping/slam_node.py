@@ -82,6 +82,7 @@ class SlamMappingNode(Node):
         self.declare_parameter('max_features', 350)
         self.declare_parameter('min_features', 120)
         self.declare_parameter('grid_resolution', 0.35)
+        self.declare_parameter('step_scale', 0.05)
         self.declare_parameter('map_publish_frequency_hz', 1.0)
         self.declare_parameter('map_frame_id', 'map')
         self.declare_parameter('base_frame_id', 'base_link')
@@ -93,15 +94,17 @@ class SlamMappingNode(Node):
         max_feat = self.get_parameter('max_features').value
         min_feat = self.get_parameter('min_features').value
         grid_res = self.get_parameter('grid_resolution').value
+        step_scale = self.get_parameter('step_scale').value
         self.map_frame = self.get_parameter('map_frame_id').value
         self.base_frame = self.get_parameter('base_frame_id').value
 
-        self.get_logger().info('Initializing Visual SLAM Engine (CPU-optimized)...')
+        self.get_logger().info(f'Initializing Visual SLAM Engine (CPU-optimized, step_scale={step_scale}m/frame)...')
         self.slam = VisualSLAM(
             fx=fx, fy=fy, cx=cx, cy=cy,
             max_features=max_feat,
             min_features=min_feat,
             grid_resolution=grid_res,
+            step_scale=step_scale,
         )
 
         self.frame_count = 0
