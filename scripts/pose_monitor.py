@@ -89,11 +89,16 @@ def main():
     node = PoseMonitor()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
-        print("\nMonitor stopped.")
+    except (KeyboardInterrupt, Exception):
+        pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        try:
+            if rclpy.ok():
+                rclpy.shutdown()
+        except Exception:
+            pass
+        print("\nGround Station Monitor stopped cleanly.")
 
 
 if __name__ == '__main__':

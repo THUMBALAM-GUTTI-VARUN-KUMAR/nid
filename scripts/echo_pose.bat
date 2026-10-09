@@ -6,12 +6,16 @@ echo         NIDAR AirMouse - Visual SLAM Pose Ground Station
 echo ==================================================================
 echo Coordinate Frame: ROS 2 FLU (X: Forward, Y: Left, Z: Up in METERS)
 echo.
-echo Choose how you want to view the pose:
-echo   [1] Live Clean HUD   - Fixed display that updates in-place (no scrolling)
-echo   [2] Single Snapshot  - Prints current pose once and exits
-echo   [3] Raw Echo Stream  - Continuous scrolling stream (30 Hz)
-echo.
-set /p opt="Enter choice [1, 2, or 3] (Press Enter for 1): "
+
+set opt=%1
+if "%opt%"=="" (
+    echo   [1] Live Clean HUD   - Fixed display that updates in-place (no scrolling)
+    echo   [2] Single Snapshot  - Prints current pose once and exits
+    echo   [3] Raw Echo Stream  - Continuous scrolling stream (30 Hz)
+    echo.
+    choice /C 123 /N /T 3 /D 1 /M "Select mode [1, 2, or 3] (Auto-starting HUD [1] in 3s): "
+    set opt=%errorlevel%
+)
 
 if "%opt%"=="2" (
     echo.
