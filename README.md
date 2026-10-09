@@ -5,6 +5,7 @@
 **Competition:** NIDAR AirMouse  
 **Target Hardware:** Low-end Windows Laptop (Intel UHD Graphics, ~8 GB RAM)  
 **Sensors:** Monocular Camera (prerecorded videos & live feed; no LiDAR/NIDAR)  
+**Completed Milestones:** Phase 1 (Inspection), Phase 2 (Odometry), Phase 3 (Visual SLAM & 2D Mapping)  
 **Detailed Progress Report:** [docs/PROGRESS_REPORT.md](docs/PROGRESS_REPORT.md)
 
 ---

@@ -16,6 +16,7 @@ import time
 import threading
 from typing import Dict, Any, Optional
 import cv2
+import numpy as np
 import yaml
 from flask import Flask, Response, render_template_string, jsonify, request
 
@@ -25,8 +26,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from slam_mapping.video_reader import VideoReader
-from slam_mapping.feature_tracker import FeatureTracker
-from slam_mapping.visual_odometry import VisualOdometry
+from slam_mapping.visual_slam import VisualSLAM
 from slam_mapping.trajectory_visualizer import TrajectoryVisualizer
 
 app = Flask(__name__)
@@ -41,21 +41,24 @@ pipeline_state = {
     "inliers": 0,
     "total_features": 0,
     "position": [0.0, 0.0, 0.0],
+    "keyframes": 0,
+    "landmarks_3d": 0,
+    "grid_explored_pct": 0.0,
+    "loop_closures": 0,
     "paused": False,
     "running": True,
     "source": "data/indoor_test.mp4",
 }
 
 reader: Optional[VideoReader] = None
-tracker: Optional[FeatureTracker] = None
-vo: Optional[VisualOdometry] = None
+slam: Optional[VisualSLAM] = None
 visualizer: Optional[TrajectoryVisualizer] = None
 config: Dict[str, Any] = {}
 
 
 def pipeline_worker():
-    """Background worker continuously running Visual Odometry."""
-    global current_frame_bytes, pipeline_state, reader, tracker, vo, visualizer
+    """Background worker continuously running Visual SLAM & Occupancy Grid Mapping."""
+    global current_frame_bytes, pipeline_state, reader, slam, visualizer
 
     prev_time = time.time()
     fps = 0.0
@@ -66,13 +69,12 @@ def pipeline_worker():
             continue
 
         with lock:
-            if reader is None:
+            if reader is None or slam is None:
                 time.sleep(0.05)
                 continue
 
             ret, frame, frame_id, ts = reader.read_frame()
             if not ret or frame is None:
-                # Loop video automatically in web viewer
                 if not reader.is_live:
                     reader.restart()
                     time.sleep(0.02)
@@ -87,41 +89,37 @@ def pipeline_worker():
             if dt > 0:
                 fps = 0.9 * fps + 0.1 * (1.0 / dt) if fps > 0 else 1.0 / dt
 
-            matched_prev, matched_curr, track_ids, track_status = tracker.track(frame)
+            # Process frame through full SLAM pipeline
+            success, inlier_mask, final_status, metrics = slam.process_frame(frame, frame_id, ts)
 
-            inliers_count = 0
-            inlier_mask = None
-            if len(matched_curr) > 0 and len(matched_prev) > 0:
-                vo_success, inlier_mask, vo_status, metrics = vo.process_frame(
-                    matched_prev, matched_curr, frame_id, ts
-                )
-                inliers_count = metrics["inliers"]
-                final_status = vo_status
-            else:
-                final_status = track_status
+            # 1. Video frame with tracked features overlay
+            pts_prev = slam.tracker.prev_pts.reshape(-1, 2) if slam.tracker.prev_pts is not None else np.empty((0, 2))
+            vis_camera = visualizer.draw_features(frame, pts_prev, pts_prev, inlier_mask)
 
-            vis_camera = visualizer.draw_features(frame, matched_prev, matched_curr, inlier_mask)
-            dashboard = visualizer.create_composite_dashboard(
-                video_frame=vis_camera,
-                trajectory=vo.get_trajectory(),
-                fps=fps,
-                frame_id=frame_id,
-                status=final_status,
-                inliers_count=inliers_count,
-                total_features=len(matched_curr),
-            )
+            # 2. Top-down trajectory map
+            map_traj = visualizer.update_map(slam.get_trajectory())
+
+            # 3. 2D Occupancy Grid map
+            occupancy_map = slam.get_occupancy_grid_image(out_size=(360, 360))
+
+            # Composite: Video (640x360) + Trajectory (360x360) + 2D Occupancy Grid (360x360)
+            composite = np.hstack([vis_camera, map_traj, occupancy_map])
 
             # Update telemetry state
-            pos = vo.get_current_position()
+            pos = slam.get_current_position()
             pipeline_state["frame_id"] = frame_id
             pipeline_state["fps"] = round(fps, 1)
             pipeline_state["status"] = final_status
-            pipeline_state["inliers"] = inliers_count
-            pipeline_state["total_features"] = len(matched_curr)
+            pipeline_state["inliers"] = metrics["inliers"]
+            pipeline_state["total_features"] = metrics["num_features"]
             pipeline_state["position"] = [round(pos[0], 2), round(pos[1], 2), round(pos[2], 2)]
+            pipeline_state["keyframes"] = metrics["total_keyframes"]
+            pipeline_state["landmarks_3d"] = metrics["total_3d_landmarks"]
+            pipeline_state["grid_explored_pct"] = metrics["grid_explored_pct"]
+            pipeline_state["loop_closures"] = metrics["loop_closures"]
 
             # Encode JPEG for MJPEG stream
-            ret_enc, buffer = cv2.imencode(".jpg", dashboard, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            ret_enc, buffer = cv2.imencode(".jpg", composite, [cv2.IMWRITE_JPEG_QUALITY, 80])
             if ret_enc:
                 current_frame_bytes = buffer.tobytes()
 
@@ -293,12 +291,12 @@ HTML_TEMPLATE = """
 <body>
     <header>
         <div class="header-title">
-            <h1 style="font-size: 1.15rem; font-weight: 700;">NIDAR AirMouse — Visual Odometry Dashboard</h1>
-            <span class="badge">PHASE 2 PROTOTYPE</span>
+            <h1 style="font-size: 1.15rem; font-weight: 700;">NIDAR AirMouse — Visual SLAM & 2D Occupancy Dashboard</h1>
+            <span class="badge">PHASE 3 COMPLETE</span>
         </div>
         <div id="live-indicator" style="display:flex; align-items:center; gap:8px; font-size:0.85rem; font-family:'JetBrains Mono';">
             <span style="width:10px; height:10px; border-radius:50%; background:var(--accent-green); display:inline-block; box-shadow:0 0 8px var(--accent-green);"></span>
-            LIVE STREAMING
+            SLAM STREAMING
         </div>
     </header>
 
@@ -306,7 +304,7 @@ HTML_TEMPLATE = """
         <div class="telemetry-bar">
             <div class="card">
                 <span class="card-label">Tracking Status</span>
-                <span id="tel-status" class="card-value" style="color:var(--accent-green); font-size:1.0rem;">INITIALIZING</span>
+                <span id="tel-status" class="card-value" style="color:var(--accent-green); font-size:0.95rem;">INITIALIZING</span>
             </div>
             <div class="card">
                 <span class="card-label">Processing Rate</span>
@@ -317,27 +315,35 @@ HTML_TEMPLATE = """
                 <span id="tel-features" class="card-value">0 / 0</span>
             </div>
             <div class="card">
-                <span class="card-label">Position [X, Y, Z] (rel)</span>
-                <span id="tel-pos" class="card-value" style="color:var(--accent-cyan); font-size:1.0rem;">[0.0, 0.0, 0.0]</span>
+                <span class="card-label">Keyframes / 3D Points</span>
+                <span id="tel-slam" class="card-value" style="color:var(--accent-cyan);">0 / 0</span>
+            </div>
+            <div class="card">
+                <span class="card-label">2D Grid Explored</span>
+                <span id="tel-grid" class="card-value" style="color:var(--accent-yellow);">0.0%</span>
+            </div>
+            <div class="card">
+                <span class="card-label">Position [X, Y, Z]</span>
+                <span id="tel-pos" class="card-value" style="color:var(--accent-cyan); font-size:0.92rem;">[0.0, 0.0, 0.0]</span>
             </div>
         </div>
 
         <div class="viewport-wrapper">
-            <img class="video-stream" src="/video_feed" alt="Real-time Visual Odometry Stream">
+            <img class="video-stream" src="/video_feed" alt="Real-time Visual SLAM & Occupancy Grid Stream">
         </div>
 
         <div class="controls-panel">
             <div class="btn-group">
                 <button id="btn-pause" onclick="togglePause()">⏸ Pause</button>
-                <button onclick="resetPath()">🔄 Reset Path</button>
+                <button onclick="resetPath()">🔄 Reset SLAM</button>
             </div>
             <div style="font-size: 0.85rem; color: var(--text-muted); font-family: 'JetBrains Mono';">
-                Source: <span id="tel-source" style="color:var(--text-main);">data/indoor_test.mp4</span>
+                Layout: <span style="color:var(--text-main);">Camera + Features | Trajectory (X-Z) | 2D Occupancy Grid</span>
             </div>
         </div>
 
         <div class="notice-banner">
-            <strong>Monocular Physics Limitation:</strong> Translation coordinates are normalized to unit vector step increments. Without IMU acceleration fusion or metric stereo, trajectory dimensions are relative and uncalibrated. A trajectory plot is not an occupancy grid.
+            <strong>Continuous 2D Occupancy Mapping:</strong> 3D landmarks triangulated from keyframes are raycast onto the floor plane (Gray = Free Space, Orange = Obstacles, Dark Navy = Unexplored). Loop closures verified via ORB RANSAC.
         </div>
     </div>
 
@@ -365,13 +371,15 @@ HTML_TEMPLATE = """
                     document.getElementById('tel-status').innerText = data.status;
                     if (data.status.includes('OK')) {
                         document.getElementById('tel-status').style.color = 'var(--accent-green)';
-                    } else if (data.status.includes('REPLENISHED') || data.status.includes('STATIONARY')) {
+                    } else if (data.status.includes('REPLENISHED') || data.status.includes('STATIONARY') || data.status.includes('LOOP')) {
                         document.getElementById('tel-status').style.color = 'var(--accent-yellow)';
                     } else {
                         document.getElementById('tel-status').style.color = 'var(--accent-red)';
                     }
                     document.getElementById('tel-fps').innerText = data.fps + ' FPS';
-                    document.getElementById('tel-features').innerText = data.total_features + ' (' + data.inliers + ' inliers)';
+                    document.getElementById('tel-features').innerText = data.total_features + ' (' + data.inliers + ' in)';
+                    document.getElementById('tel-slam').innerText = data.keyframes + ' KF | ' + data.landmarks_3d + ' pts';
+                    document.getElementById('tel-grid').innerText = data.grid_explored_pct + '%';
                     document.getElementById('tel-pos').innerText = '[' + data.position.join(', ') + ']';
                 })
                 .catch(() => {});
@@ -424,7 +432,7 @@ def reset_trajectory():
 
 
 def init_pipeline(video_source: str, config_path: str = "config/camera_config.yaml"):
-    global reader, tracker, vo, visualizer, config, pipeline_state
+    global reader, slam, visualizer, config, pipeline_state
 
     if os.path.exists(config_path):
         with open(config_path, "r", encoding="utf-8") as f:
@@ -432,8 +440,6 @@ def init_pipeline(video_source: str, config_path: str = "config/camera_config.ya
 
     cam_cfg = config.get("camera", {})
     track_cfg = config.get("tracking", {})
-    vo_cfg = config.get("odometry", {})
-    vis_cfg = config.get("visualization", {})
 
     target_w = cam_cfg.get("width", 640)
     target_h = cam_cfg.get("height", 360)
@@ -448,27 +454,19 @@ def init_pipeline(video_source: str, config_path: str = "config/camera_config.ya
         max_fps=30.0,
     )
 
-    tracker = FeatureTracker(
-        max_features=track_cfg.get("max_features", 350),
-        min_features_threshold=track_cfg.get("min_features_threshold", 120),
-        quality_level=track_cfg.get("quality_level", 0.01),
-        min_distance=track_cfg.get("min_distance", 10.0),
-    )
-
-    vo = VisualOdometry(
+    slam = VisualSLAM(
         fx=cam_cfg.get("fx", 500.0),
         fy=cam_cfg.get("fy", 500.0),
         cx=cam_cfg.get("cx", target_w / 2.0),
         cy=cam_cfg.get("cy", target_h / 2.0),
-        ransac_prob=vo_cfg.get("ransac_prob", 0.999),
-        ransac_threshold_px=vo_cfg.get("ransac_threshold_px", 1.0),
-        min_inliers_count=vo_cfg.get("min_inliers_count", 25),
+        max_features=track_cfg.get("max_features", 350),
+        min_features=track_cfg.get("min_features_threshold", 120),
     )
 
     visualizer = TrajectoryVisualizer(
-        canvas_width=vis_cfg.get("map_canvas_size", [480, 360])[0],
-        canvas_height=vis_cfg.get("map_canvas_size", [480, 360])[1],
-        scale_factor=vis_cfg.get("trajectory_scale_factor", 10.0),
+        canvas_width=360,
+        canvas_height=360,
+        scale_factor=10.0,
     )
 
 
