@@ -10,11 +10,6 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Image
 
-try:
-    from cv_bridge import CvBridge
-except ImportError:
-    CvBridge = None
-
 import cv2
 import numpy as np
 
@@ -52,7 +47,6 @@ class VideoPublisherNode(Node):
 
         self.publisher_ = self.create_publisher(Image, '/camera/image_raw', 10)
         self.timer = self.create_timer(1.0 / max(1.0, fps), self.timer_callback)
-        self.bridge = CvBridge() if CvBridge else None
         self.frame_id = 0
 
         self.get_logger().info(f"Publishing /camera/image_raw from: {self.source} @ {fps} FPS")
@@ -72,14 +66,12 @@ class VideoPublisherNode(Node):
         if frame.shape[1] != 640 or frame.shape[0] != 360:
             frame = cv2.resize(frame, (640, 360))
 
-        if self.bridge:
-            msg = self.bridge.cv2_to_imgmsg(frame, encoding='bgr8')
-        else:
-            msg = Image()
-            msg.height, msg.width = frame.shape[:2]
-            msg.encoding = 'bgr8'
-            msg.step = msg.width * 3
-            msg.data = frame.tobytes()
+        msg = Image()
+        msg.height, msg.width = frame.shape[:2]
+        msg.encoding = 'bgr8'
+        msg.is_bigendian = False
+        msg.step = msg.width * 3
+        msg.data = frame.tobytes()
 
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'camera_optical_frame'

@@ -1,3 +1,3 @@
-"""NIDAR AirMouse ROS 2 Visual SLAM & Mapping Package."""
+"""NIDAR AirMouse Visual SLAM & Mapping Module."""
 
-__version__ = "0.3.0"
+__version__ = "0.1.0"

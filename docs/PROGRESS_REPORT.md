@@ -1,10 +1,8 @@
-# NIDAR AirMouse — Progress Report & System Documentation
-
 **Module:** Camera-Based Visual SLAM, Localization, and Continuous 2D Mapping  
 **Developer:** Varun  
 **Date:** October 2026  
-**Status:** Phase 1 (Environment Inspection) & Phase 2 (Visual Odometry Prototype) Complete  
-**Tested On:** Intel UHD Graphics, 8 GB RAM, Windows 11, Python 3.13  
+**Status:** Phase 1 (Inspection), Phase 2 (Odometry), Phase 3 (Visual SLAM & 2D Mapping), and Phase 4 (ROS 2 Package) Complete  
+**Tested On:** Intel UHD Graphics, 8 GB RAM, Windows 11, Python 3.13, WSL2 Ubuntu 24.04 (Noble)  
 
 ---
 
@@ -12,7 +10,10 @@
 
 This document records all engineering work, architectural decisions, mathematical models, and empirical test results completed for the **NIDAR AirMouse Visual SLAM and Mapping** module.
 
-In accordance with competition constraints (no LiDAR, low-end laptop, monocular video input), we have established a **CPU-optimized, standalone Visual Odometry prototype** with zero reliance on heavy deep learning or paid APIs. The system has been validated on both synthetic 3D indoor video and live laptop camera feeds, reaching consistent real-time throughput (>20–30 FPS).
+In accordance with competition constraints (no LiDAR, low-end laptop, monocular video input), we have established:
+1. A **CPU-optimized, standalone Visual Odometry & Full SLAM system** (reaching >23 FPS on Intel UHD).
+2. Continuous **2D Occupancy Grid Mapping** with raycast free-space carving and 3D landmark triangulation.
+3. A complete **ROS 2 package (`slam_mapping`)** configured for Ubuntu 24.04 in WSL2 with launch files, parameter YAMLs, and RViz2 visualization profiles.
 
 ---
 

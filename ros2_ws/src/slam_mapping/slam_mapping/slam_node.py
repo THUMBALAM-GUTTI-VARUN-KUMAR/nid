@@ -20,10 +20,6 @@ from typing import Optional, List
 import numpy as np
 
 # Ensure parent nidar repo is on path to import core slam_mapping engine
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
-if REPO_ROOT not in sys.path:
-    sys.path.insert(0, REPO_ROOT)
-
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
@@ -33,13 +29,12 @@ from geometry_msgs.msg import PoseStamped, TransformStamped, Point, Quaternion
 from nav_msgs.msg import Path, OccupancyGrid, MapMetaData
 from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
 import tf2_ros
+import cv2
 
 try:
-    from cv_bridge import CvBridge
+    from .visual_slam import VisualSLAM
 except ImportError:
-    CvBridge = None
-
-from slam_mapping.visual_slam import VisualSLAM
+    from slam_mapping.visual_slam import VisualSLAM
 
 
 def rotation_matrix_to_quaternion(R: np.ndarray) -> Quaternion:
@@ -109,7 +104,6 @@ class SlamMappingNode(Node):
             grid_resolution=grid_res,
         )
 
-        self.bridge = CvBridge() if CvBridge else None
         self.frame_count = 0
 
         # Sensor QoS Profile (Best Effort for high-throughput video)
@@ -156,24 +150,19 @@ class SlamMappingNode(Node):
         self.frame_count += 1
         timestamp_sec = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
 
-        # Convert ROS Image to OpenCV BGR
-        if self.bridge:
-            try:
-                frame_bgr = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
-            except Exception as e:
-                self.get_logger().error(f'CvBridge error: {e}')
-                return
+        # Direct buffer conversion to numpy BGR
+        h, w = msg.height, msg.width
+        if msg.encoding in ['bgr8', 'rgb8']:
+            frame_raw = np.frombuffer(msg.data, dtype=np.uint8).reshape((h, w, 3))
+            frame_bgr = frame_raw if msg.encoding == 'bgr8' else cv2.cvtColor(frame_raw, cv2.COLOR_RGB2BGR)
+        elif msg.encoding == 'mono8':
+            gray = np.frombuffer(msg.data, dtype=np.uint8).reshape((h, w))
+            frame_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         else:
-            # Fallback direct numpy decode
-            h, w = msg.height, msg.width
-            if msg.encoding in ['bgr8', 'rgb8']:
+            try:
                 frame_bgr = np.frombuffer(msg.data, dtype=np.uint8).reshape((h, w, 3))
-            elif msg.encoding == 'mono8':
-                gray = np.frombuffer(msg.data, dtype=np.uint8).reshape((h, w))
-                import cv2
-                frame_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
-            else:
-                self.get_logger().warn(f'Unsupported image encoding: {msg.encoding}')
+            except Exception as e:
+                self.get_logger().error(f"Image decode error: {e}")
                 return
 
         # Process through SLAM pipeline
