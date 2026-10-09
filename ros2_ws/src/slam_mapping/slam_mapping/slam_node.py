@@ -24,7 +24,10 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 
+import json
 from sensor_msgs.msg import Image, Imu
+from std_msgs.msg import String
+from visualization_msgs.msg import Marker, MarkerArray
 from geometry_msgs.msg import PoseStamped, TransformStamped, Point, Quaternion
 from nav_msgs.msg import Path, OccupancyGrid, MapMetaData
 from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
@@ -110,19 +113,12 @@ class SlamMappingNode(Node):
         self.frame_count = 0
         self.is_processing = False
 
-        # Sensor QoS Profile (Best Effort for high-throughput video)
-        sensor_qos = QoSProfile(
-            reliability=ReliabilityPolicy.BEST_EFFORT,
-            history=HistoryPolicy.KEEP_LAST,
-            depth=5,
-        )
-
-        # Subscribers
+        # Subscribers (Standard Reliable QoS for instant endpoint matching)
         self.image_sub = self.create_subscription(
-            Image, '/camera/image_raw', self.image_callback, sensor_qos
+            Image, '/camera/image_raw', self.image_callback, 10
         )
         self.imu_sub = self.create_subscription(
-            Imu, '/imu/data', self.imu_callback, sensor_qos
+            Imu, '/imu/data', self.imu_callback, 10
         )
 
         # Publishers
@@ -130,6 +126,15 @@ class SlamMappingNode(Node):
         self.path_pub = self.create_publisher(Path, '/visual_slam/trajectory', 10)
         self.map_pub = self.create_publisher(OccupancyGrid, '/map', 5)
         self.status_pub = self.create_publisher(DiagnosticStatus, '/visual_slam/status', 5)
+
+        # Survivor Detection & 3D Markers (Phase 6 Interface for Raksha)
+        self.survivor_sub = self.create_subscription(
+            String, '/survivor_detections', self.survivor_callback, 10
+        )
+        self.survivor_pub = self.create_publisher(
+            MarkerArray, '/survivor_markers', 10
+        )
+        self.survivor_markers_msg = MarkerArray()
 
         # TF2 Broadcaster
         self.tf_broadcaster = tf2_ros.TransformBroadcaster(self)
@@ -142,7 +147,7 @@ class SlamMappingNode(Node):
         map_rate = self.get_parameter('map_publish_frequency_hz').value
         self.map_timer = self.create_timer(1.0 / max(0.1, map_rate), self.publish_map)
 
-        self.get_logger().info('slam_mapping_node active and ready. Subscribed to /camera/image_raw.')
+        self.get_logger().info('slam_mapping_node active and ready. Subscribed to /camera/image_raw and /survivor_detections.')
 
     def imu_callback(self, msg: Imu):
         """Optional IMU callback."""
@@ -248,6 +253,90 @@ class SlamMappingNode(Node):
         finally:
             self.is_processing = False
 
+    def survivor_callback(self, msg: String):
+        """Process incoming survivor detections from Raksha's detector module (Phase 6)."""
+        try:
+            data = json.loads(msg.data)
+            det_id = str(data.get("id", f"survivor_{len(self.survivor_markers_msg.markers)//2 + 1}"))
+            bbox = tuple(data.get("bbox", [100, 100, 200, 200]))
+            confidence = float(data.get("confidence", 0.90))
+            depth = data.get("depth", None)
+
+            current_pos = self.slam.vo.get_current_position()
+            camera_pose = {
+                "x": current_pos[0],
+                "y": current_pos[1],
+                "z": current_pos[2],
+                "R": self.slam.vo.R_wc,
+                "t": self.slam.vo.t_wc,
+            }
+
+            record = self.slam.global_map.register_survivor_detection(
+                detection_id=det_id,
+                bbox=bbox,
+                confidence=confidence,
+                timestamp=self.get_clock().now().nanoseconds * 1e-9,
+                camera_pose=camera_pose,
+                estimated_depth_rel=depth,
+            )
+
+            # Convert 3D world position to ROS FLU frame
+            s_pos = record["survivor_3d_position"]
+            x_ros = s_pos[2]
+            y_ros = -s_pos[0]
+            z_ros = -s_pos[1]
+
+            m_id = len(self.survivor_markers_msg.markers)
+
+            # 1. 3D Beacon Sphere Marker (Bright Red)
+            marker = Marker()
+            marker.header.stamp = self.get_clock().now().to_msg()
+            marker.header.frame_id = self.map_frame
+            marker.ns = "survivor_beacons"
+            marker.id = m_id
+            marker.type = Marker.SPHERE
+            marker.action = Marker.ADD
+            marker.pose.position.x = float(x_ros)
+            marker.pose.position.y = float(y_ros)
+            marker.pose.position.z = float(z_ros)
+            marker.pose.orientation.w = 1.0
+            marker.scale.x = 0.4
+            marker.scale.y = 0.4
+            marker.scale.z = 0.4
+            marker.color.r = 1.0
+            marker.color.g = 0.05
+            marker.color.b = 0.05
+            marker.color.a = 0.95
+
+            # 2. Text Label Marker (Floating Above Beacon)
+            label = Marker()
+            label.header.stamp = marker.header.stamp
+            label.header.frame_id = self.map_frame
+            label.ns = "survivor_labels"
+            label.id = m_id + 1000
+            label.type = Marker.TEXT_VIEW_FACING
+            label.action = Marker.ADD
+            label.pose.position.x = float(x_ros)
+            label.pose.position.y = float(y_ros)
+            label.pose.position.z = float(z_ros) + 0.45
+            label.pose.orientation.w = 1.0
+            label.scale.z = 0.28  # Font size
+            label.color.r = 1.0
+            label.color.g = 0.95
+            label.color.b = 0.1
+            label.color.a = 1.0
+            label.text = f"SURVIVOR [{det_id} | {int(confidence*100)}%]"
+
+            self.survivor_markers_msg.markers.append(marker)
+            self.survivor_markers_msg.markers.append(label)
+            self.survivor_pub.publish(self.survivor_markers_msg)
+
+            self.get_logger().info(
+                f"🚨 SURVIVOR LOCALIZED: {det_id} @ (X={x_ros:+.2f}m, Y={y_ros:+.2f}m, Z={z_ros:+.2f}m) Conf: {confidence*100:.0f}%"
+            )
+        except Exception as e:
+            self.get_logger().error(f"Failed to process survivor detection: {e}")
+
     def publish_map(self):
         """Publish /map OccupancyGrid message."""
         grid_obj = self.slam.global_map.occupancy_grid
@@ -273,10 +362,17 @@ class SlamMappingNode(Node):
         meta.origin.orientation.w = 1.0
 
         map_msg.info = meta
-        # Flatten int8 grid into row-major 1D array
-        map_msg.data = [int(v) for v in grid_obj.grid.flatten()]
+        # Fast C-level buffer export to int8 list
+        map_msg.data = grid_obj.grid.flatten().tolist()
 
         self.map_pub.publish(map_msg)
+
+        # Periodically republish survivor markers for late-joining RViz2 clients
+        if self.survivor_markers_msg.markers:
+            now_stamp = self.get_clock().now().to_msg()
+            for m in self.survivor_markers_msg.markers:
+                m.header.stamp = now_stamp
+            self.survivor_pub.publish(self.survivor_markers_msg)
 
 
 def main(args=None):

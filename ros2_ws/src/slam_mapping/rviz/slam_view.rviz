@@ -46,6 +46,11 @@ Visualization Manager:
       Name: Camera Feed
       Topic:
         Value: /camera/image_raw
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Survivor Targets
+      Topic:
+        Value: /survivor_markers
   Global Options:
     Fixed Frame: map
     Frame Rate: 30

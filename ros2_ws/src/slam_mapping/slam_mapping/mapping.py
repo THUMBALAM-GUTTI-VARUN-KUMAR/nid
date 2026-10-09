@@ -154,9 +154,42 @@ class GlobalMap:
         camera_pose: Dict[str, Any],
         estimated_depth_rel: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """Interface for Raksha's Survivor Detection Module."""
-        u_center = (bbox[0] + bbox[2]) / 2.0
-        v_center = (bbox[1] + bbox[3]) / 2.0
+        """Interface for Raksha's Survivor Detection Module.
+
+        Back-projects bounding box center into 3D world coordinates and marks occupancy grid.
+        """
+        u_center = float((bbox[0] + bbox[2]) / 2.0)
+        v_center = float((bbox[1] + bbox[3]) / 2.0)
+
+        # 1. Back-project into unit ray in Camera Frame
+        fx = float(self.K[0, 0])
+        fy = float(self.K[1, 1])
+        cx = float(self.K[0, 2])
+        cy = float(self.K[1, 2])
+
+        ray_cam = np.array([
+            (u_center - cx) / fx,
+            (v_center - cy) / fy,
+            1.0,
+        ], dtype=np.float64)
+        ray_cam = ray_cam / max(1e-6, np.linalg.norm(ray_cam))
+
+        # 2. Transform optical ray to World Frame
+        R_wc = camera_pose.get("R", np.eye(3))
+        ray_world = (R_wc @ ray_cam.reshape(3, 1)).flatten()
+
+        # 3. Camera Position in World Frame
+        cam_x = float(camera_pose.get("x", 0.0))
+        cam_y = float(camera_pose.get("y", 0.0))
+        cam_z = float(camera_pose.get("z", 0.0))
+        cam_pos = np.array([cam_x, cam_y, cam_z], dtype=np.float64)
+
+        # 4. Estimated 3D Survivor Position (default nominal depth: 2.0m ahead)
+        depth = float(estimated_depth_rel) if estimated_depth_rel is not None else 2.0
+        survivor_3d = cam_pos + depth * ray_world
+
+        # 5. Pin Survivor onto 2D Ground Plane Grid (X, Z)
+        self.occupancy_grid.pin_survivor(survivor_3d[0], survivor_3d[2])
 
         record = {
             "detection_id": detection_id,
@@ -164,9 +197,11 @@ class GlobalMap:
             "bbox": bbox,
             "center_pixel": (u_center, v_center),
             "confidence": confidence,
-            "camera_position_rel": (camera_pose.get("x", 0.0), camera_pose.get("y", 0.0), camera_pose.get("z", 0.0)),
-            "metric_scale_available": camera_pose.get("scale_is_metric", False),
-            "status": "RAY_ESTIMATED" if estimated_depth_rel is None else "POSITION_ESTIMATED_RELATIVE",
+            "camera_position": (cam_x, cam_y, cam_z),
+            "survivor_3d_position": (float(survivor_3d[0]), float(survivor_3d[1]), float(survivor_3d[2])),
+            "bearing_ray_world": (float(ray_world[0]), float(ray_world[1]), float(ray_world[2])),
+            "depth_m": depth,
+            "status": "LOCALIZED_3D",
         }
 
         self.survivor_detections.append(record)

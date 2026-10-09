@@ -44,6 +44,7 @@ class OccupancyGrid2D:
         # Hit counts for probabilistic confirmation
         self.hits = np.zeros((self.height_cells, self.width_cells), dtype=np.int16)
         self.misses = np.zeros((self.height_cells, self.width_cells), dtype=np.int16)
+        self.survivors: List[Tuple[float, float]] = []
 
     def world_to_grid(self, x: float, z: float) -> Tuple[int, int]:
         """Convert world coordinates (X, Z) to grid indices (gx, gz)."""
@@ -128,6 +129,18 @@ class OccupancyGrid2D:
         for pt in pts:
             pt_x, pt_y, pt_z = pt[0], pt[1], pt[2]
             self.update_ray(cam_x, cam_z, pt_x, pt_z)
+
+    def pin_survivor(self, x: float, z: float) -> Tuple[int, int]:
+        """Mark a confirmed survivor location on the 2D occupancy grid."""
+        gx, gz = self.world_to_grid(x, z)
+        self.survivors.append((x, z))
+        # Stamp a 3x3 footprint of occupied cells
+        for dx in [-1, 0, 1]:
+            for dz in [-1, 0, 1]:
+                if self.is_inside(gx + dx, gz + dz):
+                    self.grid[gz + dz, gx + dx] = 100
+                    self.hits[gz + dz, gx + dx] += 10
+        return gx, gz
 
     def render_map_image(
         self,
