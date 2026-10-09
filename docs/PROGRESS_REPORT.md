@@ -166,20 +166,19 @@ record = sparse_map.register_survivor_detection(
 
 ---
 
-## 9. Progress Status (Phases 1–4 Completed)
+## 9. Progress Status (All Phases 1–6 Completed)
 
-- **Phase 1 (Inspection):** COMPLETED. Windows 11 + WSL2 Ubuntu 24.04 environment verified.
-- **Phase 2 (Visual Odometry):** COMPLETED. Monocular VO with Shi-Tomasi + KLT optical flow + Essential Matrix.
-- **Phase 3 (Visual SLAM & 2D Mapping):** COMPLETED. Keyframe management, 3D triangulation, Bresenham 2D occupancy grid, ORB loop closure.
+- **Phase 1 (Inspection & Architecture):** COMPLETED. Windows 11 + WSL2 Ubuntu 24.04 environment verified.
+- **Phase 2 (Visual Odometry Engine):** COMPLETED. Monocular VO with Shi-Tomasi + KLT optical flow + Essential Matrix.
+- **Phase 3 (Visual SLAM & 2D Mapping):** COMPLETED. Keyframe graph, 3D landmark triangulation, Bresenham 2D occupancy grid, ORB loop closure.
 - **Phase 4 (ROS 2 Jazzy Integration):** COMPLETED. Package `slam_mapping` compiled with `colcon`, publishing `/camera/image_raw`, `/visual_slam/pose`, `/visual_slam/trajectory`, `/map`, `/tf`, and `/visual_slam/status`.
 - **CPU Real-Time Optimization:** COMPLETED. Reduced feature count to 150, subsampled raycasting (max 35 rays/KF), and non-blocking frame-drop guard to eliminate queuing lag and achieve smooth streaming on Intel UHD graphics.
-
----
-
-## 10. Next Steps (Phases 5–6)
-
-1. **Phase 5 (Lightweight Visualization):**
-   - Provide RViz2 config in WSLg (`slam_view.rviz`) or lightweight browser dashboard on port 8080.
-2. **Phase 6 (Survivor Localization):**
-   - Intersect bearing rays across multiple keyframes to pin survivor grid cell locations on the 2D map.
+- **Phase 5 (Lightweight 3D Visualization):** COMPLETED. RViz2 configuration (`slam_view.rviz`) with native WSLg hardware acceleration via `scripts/run_rviz.bat`, showing drone pose, 3D trajectory, 2D occupancy grid, camera feed, and 3D survivor target beacons.
+- **Phase 6 (Survivor Detection Interface for Raksha):** COMPLETED.
+  - ROS 2 Topic `/survivor_detections` subscriber listening for JSON bounding boxes.
+  - Optical back-projection $K^{-1}$ + drone pose $[R_{wc}, t_{wc}]$ to triangulate 3D world coordinates $(X, Y, Z)$ in metric `map` frame.
+  - Publishes 3D Red Beacon Spheres and Text Labels to `/survivor_markers` (`MarkerArray`).
+  - Automatically stamps survivor locations onto `/map` 2D occupancy grid.
+  - End-to-end verified with `scripts/mock_survivor_detector.py` and `scripts/test_survivor.bat`.
+  - Comprehensive documentation created in `docs/RAKSHA_INTEGRATION_GUIDE.md`.
 
