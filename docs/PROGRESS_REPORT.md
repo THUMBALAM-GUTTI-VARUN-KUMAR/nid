@@ -140,6 +140,8 @@ Tested across multiple sessions (724 frames and 1376 frames) on the laptop camer
 | `scripts/analyze_trajectory.py` | Generates 4-panel matplotlib evaluation graphs from trajectory CSVs. |
 | `scripts/record_camera.py` | Records webcam or USB drone video clips to MP4. |
 | `scripts/calibrate_camera.py` | Computes pinhole focal length ($f_x, f_y$) and distortion ($k_1, k_2$). |
+| `scripts/echo_pose.bat` | Interactive Ground Station launcher (In-Place HUD, Snapshot, Raw Stream). |
+| `scripts/pose_monitor.py` | In-place console telemetry monitor (no scrolling, live meters and yaw). |
 
 ---
 
@@ -158,22 +160,26 @@ record = sparse_map.register_survivor_detection(
 ```
 
 **Output provided to Raksha:**
-- 3D camera position at time of detection.
+- 3D camera position at time of detection in ROS 2 FLU metric frame.
 - Center-bearing optical ray vector $[u_{center}, v_{center}]$.
 - Multi-view keyframe timestamp for downstream triangulation of survivor 3D world coordinates.
 
 ---
 
-## 9. Next Steps (Phases 3–6 Roadmap)
+## 9. Progress Status (Phases 1–4 Completed)
 
-1. **Phase 3 (Visual SLAM & 2D Mapping):**
-   - Triangulate persistent 3D map points across keyframes.
-   - Implement visual loop closure to eliminate cumulative drift.
-   - Build continuous 2D occupancy grid mapping pipeline.
-2. **Phase 4 (ROS 2 Package in WSL2):**
-   - Configure ROS 2 Jazzy in WSL2 Ubuntu 24.04.
-   - Create package `slam_mapping` publishing `/visual_slam/pose`, `/visual_slam/trajectory`, and `/map`.
-3. **Phase 5 (Lightweight RViz2 Visualization):**
-   - Expose RViz2 config displaying camera pose, TF frames (`map -> odom -> base_link`), and occupancy grid.
-4. **Phase 6 (Survivor Localization):**
+- **Phase 1 (Inspection):** COMPLETED. Windows 11 + WSL2 Ubuntu 24.04 environment verified.
+- **Phase 2 (Visual Odometry):** COMPLETED. Monocular VO with Shi-Tomasi + KLT optical flow + Essential Matrix.
+- **Phase 3 (Visual SLAM & 2D Mapping):** COMPLETED. Keyframe management, 3D triangulation, Bresenham 2D occupancy grid, ORB loop closure.
+- **Phase 4 (ROS 2 Jazzy Integration):** COMPLETED. Package `slam_mapping` compiled with `colcon`, publishing `/camera/image_raw`, `/visual_slam/pose`, `/visual_slam/trajectory`, `/map`, `/tf`, and `/visual_slam/status`.
+- **CPU Real-Time Optimization:** COMPLETED. Reduced feature count to 150, subsampled raycasting (max 35 rays/KF), and non-blocking frame-drop guard to eliminate queuing lag and achieve smooth streaming on Intel UHD graphics.
+
+---
+
+## 10. Next Steps (Phases 5–6)
+
+1. **Phase 5 (Lightweight Visualization):**
+   - Provide RViz2 config in WSLg (`slam_view.rviz`) or lightweight browser dashboard on port 8080.
+2. **Phase 6 (Survivor Localization):**
    - Intersect bearing rays across multiple keyframes to pin survivor grid cell locations on the 2D map.
+
