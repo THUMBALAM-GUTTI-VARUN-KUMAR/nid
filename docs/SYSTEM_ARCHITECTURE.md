@@ -214,24 +214,7 @@ flowchart TD
 
 ---
 
-## 4. Work Comparison & Responsibilities Matrix
-
-The table below contrasts each team member's assignment, technical domain, deliverable artifacts, and verification status:
-
-| # | Team Member | Primary Role | Core Subsystem Owned | Codebase & Deliverable Assets | Input Dependencies | Output Interfaces & Deliverables | Phase 1 Verification Status (2026-10-15) |
-|---|:---|:---|:---|:---|:---|:---|:---:|
-| **1** | **B Sharana Basava** | Team Lead | Gazebo Simulation & Docs | Gazebo `.world` files, URDF/SDF models, Gazebo plugins, docs | Mechanical drone specs, arena schematics | `/sim/camera/image_raw`, `/sim/imu`, `/sim/range`, Project Docs | **VERIFIED** |
-| **2** | **Prajwal Kumar H** | ROS 2 Middleware | ROS 2 Core Infrastructure | `package.xml`, `setup.py`, `airmouse_all.launch.py`, TF2 broadcaster | Sensor drivers, SLAM node, GCS node | Master TF2 tree, ROS 2 topics, QoS profiles, build scripts | **VERIFIED** |
-| **3** | **Sakshi N Hiremath** | Sensing Environment | Sensor Drivers & Low-level Filtering | Driver scripts for Camera & IMU, low-pass filter implementations | Camera sensor, 6-DOF IMU hardware | `/camera/image_raw`, `/sensors/imu` (Calibrated & filtered) | **VERIFIED** |
-| **4** | **Undi Himavardhini** | Sensing Environment | Sensor Fusion & Altimetry | Rangefinder & Barometer drivers, sensor fusion calibration module | Ultrasonic/ToF hardware, Barometer | `/sensors/range`, `/sensors/altitude`, Ground scale metric | **VERIFIED** |
-| **5** | **Ankita G Negalur** | GCS Backend | Telemetry Bridge & Server | Flask/FastAPI backend, WebSocket handlers, CSV export, slide deck | ROS 2 topics (`/slam/pose`, `/map`, `/survivor_markers`) | REST APIs (`/api/telemetry`, `/api/survivors`), WebSockets, Presentation Deck | **VERIFIED** |
-| **6** | **Shri Raksha** | Survivor Detection | CV Detection Engine | YOLO/SSD inference script, Bounding box JSON publisher | `/camera/image_raw` stream | `/survivor_detections` (JSON schema: ID, bbox, confidence, depth) | **VERIFIED** |
-| **7** | **TG Varun Kumar** | SLAM & 2D Mapping | Visual SLAM & Occupancy Grid | `slam_mapping/` package, `visual_odometry.py`, `occupancy_grid.py`, RViz profile | `/camera/image_raw`, `/sensors/altitude`, `/survivor_detections` | `/slam/pose`, `/slam/trajectory`, `/map`, `/survivor_markers` | **VERIFIED** |
-| **8** | **H Sai Keerthi** | GCS Frontend | Operator Web Dashboard | HTML5/CSS3/JS UI dashboard, Canvas map renderer, HUD telemetry widgets | GCS Backend APIs & WebSocket streams | Interactive UI (`/`, `/camera`, `/trajectory`, `/occupancy`, `/survivor`, `/telemetry`) | **VERIFIED** |
-
----
-
-## 5. Inter-Module Interface Specifications
+## 4. Inter-Module Interface Specifications
 
 ### 5.1 ROS 2 Topic Specifications
 | Topic Name | Message Type | Publishing Subsystem (Owner) | Subscribing Subsystem (Owner) | Description |
@@ -268,13 +251,13 @@ The table below contrasts each team member's assignment, technical domain, deliv
 
 ---
 
-## 6. Execution & Deployment Workflow
+## 5. Execution & Deployment Workflow
 
-### 6.1 Dual-Environment Setup
+### 5.1 Dual-Environment Setup
 * **Windows 11 Host:** Runs the high-speed Python computer vision engine, unit tests, and GCS Web Dashboard server (`run_web_viewer.py` on port 8080).
 * **WSL2 Ubuntu 24.04 (Noble):** Hosts ROS 2 Jazzy, Gazebo simulation environment, TF2 transform tree, and hardware-accelerated RViz2 3D visualizer via WSLg.
 
-### 6.2 Step-by-Step Multi-Window Launch
+### 5.2 Step-by-Step Multi-Window Launch
 1. **Launch Multi-UI Web Dashboard (GCS):**
    ```powershell
    python scripts/run_web_viewer.py --video data/indoor_test.mp4 --port 8080
@@ -294,7 +277,7 @@ The table below contrasts each team member's assignment, technical domain, deliv
 
 ---
 
-## 7. Phase 1 Verification Summary
+## 6. Phase 1 Verification Summary
 
 All 8 team members successfully met the **2026-10-15 Phase 1 Verification** gate:
 - **Sharana Basava:** Gazebo environment and AirMouse URDF models verified.

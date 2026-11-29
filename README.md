@@ -1,5 +1,5 @@
 # NIDAR AirMouse — System Architecture & Integration Repository
-### TEAM INTEGRITY | Mission: Air Mouse
+### Mission: Air Mouse
 
 [![Test Suite](https://img.shields.io/badge/pytest-73%20passed-brightgreen.svg)](tests/)
 [![ROS 2](https://img.shields.io/badge/ROS%202-Jazzy%20Jalisco-blue.svg)](ros2_ws/)
@@ -16,24 +16,7 @@
 
 ---
 
-## 1. Team Integrity — Roles, Modules & Work Comparison Matrix
-
-All modules completed **Phase 1 Verification** on **2026-10-15**. The matrix below allows direct comparison of everyone's responsibilities, subsystem ownership, inputs, and deliverable interfaces:
-
-| # | Team Member | Primary Role | Tasks & Subsystem Owned | Codebase & Deliverable Assets | Input Dependencies | Output Interfaces & Deliverables | Phase 1 Verification |
-|---|:---|:---|:---|:---|:---|:---|:---:|
-| **1** | **B Sharana Basava** | **Team Lead** | Gazebo Simulation & Documenting | Gazebo `.world` arenas, URDF/SDF models, Gazebo ROS plugins, architecture docs | Robot mechanical specs, disaster arena schematics | `/sim/camera/image_raw`, `/sim/imu`, `/sim/range`, System Docs | **VERIFIED (2026-10-15)** |
-| **2** | **Prajwal Kumar H** | **ROS 2** | Complete Software & ROS 2 Middleware | `package.xml`, `setup.py`, `airmouse_all.launch.py`, TF2 frame tree, QoS profiles | Sensor drivers, SLAM node, GCS node | Master TF2 tree (`world` $\rightarrow$ `odom` $\rightarrow$ `base_link` $\rightarrow$ `camera_link`), ROS 2 IPC | **VERIFIED (2026-10-15)** |
-| **3** | **Sakshi N Hiremath** | **Sensing the Environment** | Complete Software (Sensors & Filtering) | Camera & IMU driver scripts, low-pass filter implementations | Monocular camera, 6-DOF IMU hardware | `/camera/image_raw` (640×360@30fps), `/sensors/imu` (filtered) | **VERIFIED (2026-10-15)** |
-| **4** | **Undi Himavardhini** | **Sensing the Environment** | Complete Software (Sensors & Altimetry) | Ultrasonic / ToF rangefinder & Barometer drivers, sensor fusion module | Rangefinder sensor, Barometer hardware | `/sensors/range`, `/sensors/altitude`, Ground scale metric calibration | **VERIFIED (2026-10-15)** |
-| **5** | **Ankita G Negalur** | **GCS & Presentations** | GCS Backend & Technical Presentations | Flask/FastAPI backend, WebSocket server, CSV telemetry logger, presentation slide decks | ROS 2 topics (`/slam/pose`, `/map`, `/survivor_markers`) | REST APIs (`/api/telemetry`, `/api/survivors`), WebSockets, Presentation Deck | **VERIFIED (2026-10-15)** |
-| **6** | **Shri Raksha** | **Survivor Detection** | Complete Software (CV Detection Engine) | YOLOv8-nano / OpenCV detector, Bounding box JSON publisher | `/camera/image_raw` stream | `/survivor_detections` (JSON schema: ID, bbox, confidence, depth) | **VERIFIED (2026-10-15)** |
-| **7** | **TG Varun Kumar** | **SLAM & 2D Mapping** | Complete Software (Visual SLAM & Mapping) | `slam_mapping/` package, `visual_odometry.py`, `occupancy_grid.py`, RViz2 profiles | `/camera/image_raw`, `/sensors/altitude`, `/survivor_detections` | `/slam/pose`, `/slam/trajectory`, `/map` (`nav_msgs/OccupancyGrid`), `/survivor_markers` | **VERIFIED (2026-10-15)** |
-| **8** | **H Sai Keerthi** | **GCS** | GCS Frontend (Operator Dashboard) | HTML5/CSS3/JS UI dashboard, Canvas map renderer, HUD telemetry widgets | GCS Backend APIs & WebSocket streams | Interactive Web UI (`/`, `/camera`, `/trajectory`, `/occupancy`, `/survivor`, `/telemetry`) | **VERIFIED (2026-10-15)** |
-
----
-
-## 2. System Architecture
+## 1. System Architecture
 
 ```mermaid
 flowchart TD
@@ -118,17 +101,56 @@ flowchart TD
 
 ---
 
+## 2. Subsystem Architecture Overview
+
+### 2.1 Simulation & Virtual Prototyping
+- **Gazebo Environment:** Virtual disaster arena models with debris and obstacle collision geometry.
+- **Drone Dynamics:** Micro-UAV quadrotor aerodynamics and inertial simulation.
+- **Sensor Plugins:** Simulated video capture, 6-DOF IMU, and downward rangefinder feeds broadcasting to ROS 2.
+
+### 2.2 ROS 2 Core Middleware & Frame Transforms
+- **ROS 2 Jazzy (Ubuntu 24.04):** Core message routing, high-reliability and sensor-data QoS policies.
+- **TF2 Coordinate Tree:** Continuous broadcast of `world` $\rightarrow$ `odom` $\rightarrow$ `base_link` $\rightarrow$ `camera_link`.
+- **Launch Orchestration:** Multi-node lifecycle startup with centralized configuration parameters.
+
+### 2.3 Environmental Sensing Suite
+- **Sensor Drivers:** Monocular camera acquisition (640×360 @ 30 FPS), 6-DOF IMU, Ultrasonic/ToF rangefinder, and barometric altimeter.
+- **Preprocessing & Filtering:** Low-pass filtering on inertial signals, outlier rejection on rangefinder readings, and ground-scale height calibration.
+
+### 2.4 Visual SLAM & Continuous 2D Mapping
+- **Optical Flow Tracking:** Shi-Tomasi corners + Lucas-Kanade pyramidal optical flow with bidirectional consistency check.
+- **Relative Odometry:** Essential Matrix estimation with RANSAC outlier rejection, camera pose recovery, and scale integration.
+- **2D Occupancy Grid Mapping:** 3D sparse landmark triangulation, floor plane projection, and Bresenham free-space raycasting.
+
+### 2.5 Survivor Detection Engine
+- **Target Detection:** Vision-based human/survivor classifier outputting bounding box coordinates, class labels, and detection confidence.
+- **Payload Streaming:** Encapsulates detections into `/survivor_detections` JSON payloads for 3D georeferencing and map marker pinning.
+
+### 2.6 Ground Control Station (GCS) Backend
+- **Telemetry Server:** WebSockets and REST APIs streaming drone poses, velocities, battery/health metrics, and detection logs.
+- **Bridge Layer:** Bi-directional conversion between native ROS 2 topics and web client protocols.
+- **Mission Persistence:** Automated logging of flight trajectories and survivor coordinates for mission debriefs.
+
+### 2.7 Ground Control Station (GCS) Frontend
+- **Mission Dashboard:** Responsive multi-panel operator cockpit.
+- **Live Visual Displays:** Heads-up camera overlay, top-down 2D trajectory canvas, and continuous occupancy grid viewer.
+- **Tactical Alerts:** Visual survivor alert notifications with spatial coordinates and detection snapshots.
+
+---
+
 ## 3. Communication & Interface Contracts
 
 ### ROS 2 Topics
-- `/camera/image_raw` (`sensor_msgs/msg/Image`): 640×360 BGR video frames @ 30 FPS.
-- `/sensors/imu` (`sensor_msgs/msg/Imu`): Filtered 6-DOF inertial measurements.
-- `/sensors/altitude` (`std_msgs/msg/Float32`): Metric drone altitude for scale resolution.
-- `/slam/pose` (`geometry_msgs/msg/PoseStamped`): Estimated 3D drone pose.
-- `/slam/trajectory` (`nav_msgs/msg/Path`): Accumulated flight path.
-- `/map` (`nav_msgs/msg/OccupancyGrid`): Continuous 2D occupancy grid (0=free, 100=occupied, -1=unknown).
-- `/survivor_detections` (`std_msgs/msg/String` JSON): Bounding boxes, confidence, and target depth.
-- `/survivor_markers` (`visualization_msgs/msg/MarkerArray`): 3D visual beacons and labels.
+| Topic Name | Message Type | Description |
+| :--- | :--- | :--- |
+| `/camera/image_raw` | `sensor_msgs/msg/Image` | 640×360 BGR video frames @ 30 FPS. |
+| `/sensors/imu` | `sensor_msgs/msg/Imu` | Filtered 6-DOF inertial measurements. |
+| `/sensors/altitude` | `std_msgs/msg/Float32` | Metric drone altitude for scale resolution. |
+| `/slam/pose` | `geometry_msgs/msg/PoseStamped` | Estimated 3D drone pose. |
+| `/slam/trajectory` | `nav_msgs/msg/Path` | Accumulated flight path. |
+| `/map` | `nav_msgs/msg/OccupancyGrid` | Continuous 2D occupancy grid (0=free, 100=occupied, -1=unknown). |
+| `/survivor_detections` | `std_msgs/msg/String` (JSON) | Bounding boxes, confidence, and target depth. |
+| `/survivor_markers` | `visualization_msgs/msg/MarkerArray` | 3D visual beacons and labels. |
 
 ### Survivor Detection JSON Schema (`/survivor_detections`)
 ```json
@@ -147,13 +169,13 @@ flowchart TD
 
 ```text
 nidar/
-├── README.md                           # Master Architecture & Team Integrity Overview
+├── README.md                           # Master Architecture Overview
 ├── requirements.txt                    # Lightweight Python dependencies
 ├── pytest.ini                          # Automated test suite configuration
 ├── config/
 │   └── camera_config.yaml              # Camera intrinsics, KLT & VO parameters
 ├── docs/
-│   ├── SYSTEM_ARCHITECTURE.md          # Full System Architecture & Member Work Specification
+│   ├── SYSTEM_ARCHITECTURE.md          # Full System Architecture Specification
 │   ├── PROGRESS_REPORT.md              # Detailed Engineering & Verification Log
 │   └── RAKSHA_INTEGRATION_GUIDE.md     # Interface Guide for Survivor Detection Module
 ├── data/
