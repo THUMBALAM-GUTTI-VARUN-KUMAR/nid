@@ -25,7 +25,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 
 import json
-from sensor_msgs.msg import Image, Imu
+from sensor_msgs.msg import Image, Imu, LaserScan
 from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 from geometry_msgs.msg import PoseStamped, TransformStamped, Point, Quaternion
@@ -121,6 +121,11 @@ class SlamMappingNode(Node):
             Imu, '/imu/data', self.imu_callback, 10
         )
 
+        # 360-degree LiDAR Subscriber (/scan) for continuous 2D Occupancy Grid Mapping
+        self.scan_sub = self.create_subscription(
+            LaserScan, '/scan', self.scan_callback, 10
+        )
+
         # Publishers
         self.pose_pub = self.create_publisher(PoseStamped, '/visual_slam/pose', 10)
         self.path_pub = self.create_publisher(Path, '/visual_slam/trajectory', 10)
@@ -153,6 +158,29 @@ class SlamMappingNode(Node):
         """Optional IMU callback."""
         # Recorded for future Visual-Inertial fusion
         pass
+
+    def scan_callback(self, msg: LaserScan):
+        """Update 2D Occupancy Grid directly using 360-degree LD19 LiDAR laser ranges."""
+        if not msg.ranges:
+            return
+
+        current_pos = self.slam.vo.get_current_position()
+        cam_x, _, cam_z = current_pos
+        yaw = math.atan2(self.slam.vo.R_wc[0, 2], self.slam.vo.R_wc[2, 2])
+
+        ranges_arr = np.array(msg.ranges, dtype=np.float32)
+        grid_obj = self.slam.global_map.occupancy_grid
+        grid_obj.add_laserscan(
+            sensor_x=float(cam_x),
+            sensor_z=float(cam_z),
+            sensor_yaw=float(yaw),
+            ranges=ranges_arr,
+            angle_min=float(msg.angle_min),
+            angle_increment=float(msg.angle_increment),
+            range_min=float(msg.range_min),
+            range_max=min(12.0, float(msg.range_max)),
+            subsample_step=2,
+        )
 
     def image_callback(self, msg: Image):
         """Process incoming raw camera frames with non-blocking frame drop for high FPS."""
@@ -220,7 +248,7 @@ class SlamMappingNode(Node):
                 self.path_msg.poses.pop(0)
             self.path_pub.publish(self.path_msg)
 
-            # 3. Broadcast TF transform (map -> base_link)
+            # 3. Broadcast TF transforms (map -> base_link -> laser_link, camera_link)
             tf_msg = TransformStamped()
             tf_msg.header.stamp = msg.header.stamp
             tf_msg.header.frame_id = self.map_frame
@@ -230,6 +258,27 @@ class SlamMappingNode(Node):
             tf_msg.transform.translation.z = float(z_ros)
             tf_msg.transform.rotation = quat
             self.tf_broadcaster.sendTransform(tf_msg)
+
+            # Static sensor transforms relative to base_link
+            tf_laser = TransformStamped()
+            tf_laser.header.stamp = msg.header.stamp
+            tf_laser.header.frame_id = self.base_frame
+            tf_laser.child_frame_id = "laser_link"
+            tf_laser.transform.translation.x = 0.12
+            tf_laser.transform.translation.y = 0.00
+            tf_laser.transform.translation.z = 0.26
+            tf_laser.transform.rotation.w = 1.0
+            self.tf_broadcaster.sendTransform(tf_laser)
+
+            tf_cam = TransformStamped()
+            tf_cam.header.stamp = msg.header.stamp
+            tf_cam.header.frame_id = self.base_frame
+            tf_cam.child_frame_id = "camera_link"
+            tf_cam.transform.translation.x = 0.12
+            tf_cam.transform.translation.y = 0.00
+            tf_cam.transform.translation.z = 0.02
+            tf_cam.transform.rotation.w = 1.0
+            self.tf_broadcaster.sendTransform(tf_cam)
 
             # 4. Publish /visual_slam/status
             diag = DiagnosticStatus()
