@@ -74,80 +74,80 @@ def pipeline_worker():
     global camera_bytes, trajectory_bytes, occupancy_bytes, composite_bytes, pipeline_state
     prev_time = time.time()
     fps = 0.0
+    _VIS_EVERY = 2        # Only re-render trajectory/occupancy every N frames (heavy renders)
+    _frame_count = 0
 
     while pipeline_state["running"]:
         if pipeline_state["paused"]:
-            time.sleep(0.05)
+            time.sleep(0.03)
             continue
 
-        with lock:
-            if reader is None or slam is None or visualizer is None:
-                time.sleep(0.05)
-                continue
+        # --- Read frame outside lock so API requests are never blocked by webcam I/O ---
+        if reader is None or slam is None or visualizer is None:
+            time.sleep(0.03)
+            continue
+        ret, frame, frame_id, ts = reader.read_frame()
 
-            ret, frame, frame_id, ts = reader.read_frame()
-            if not ret or frame is None:
-                if not reader.is_live:
-                    reader.restart()
-                    time.sleep(0.02)
-                    continue
-                else:
-                    time.sleep(0.05)
-                    continue
+        if not ret or frame is None:
+            if not reader.is_live:
+                reader.restart()
+                time.sleep(0.01)
+            else:
+                time.sleep(0.03)
+            continue
 
-            curr_time = time.time()
-            dt = curr_time - prev_time
-            prev_time = curr_time
-            if dt > 0:
-                fps = 0.9 * fps + 0.1 * (1.0 / dt) if fps > 0 else 1.0 / dt
+        curr_time = time.time()
+        dt = curr_time - prev_time
+        prev_time = curr_time
+        if dt > 0:
+            fps = 0.9 * fps + 0.1 * (1.0 / dt) if fps > 0 else 1.0 / dt
 
-            # Process frame through full SLAM pipeline
-            success, inlier_mask, final_status, metrics = slam.process_frame(frame, frame_id, ts)
+        # --- SLAM processing (CPU-heavy, done outside global lock) ---
+        success, inlier_mask, final_status, metrics = slam.process_frame(frame, frame_id, ts)
 
-            # 1. Dedicated Camera Frame with Feature Tracking
-            pts_prev = slam.tracker.prev_pts.reshape(-1, 2) if slam.tracker.prev_pts is not None else np.empty((0, 2))
-            vis_camera = visualizer.draw_features(frame, pts_prev, pts_prev, inlier_mask)
+        # --- Camera frame: draw features (every frame, fast) ---
+        pts_prev = slam.tracker.prev_pts.reshape(-1, 2) if slam.tracker.prev_pts is not None else np.empty((0, 2))
+        vis_camera = visualizer.draw_features(frame, pts_prev, pts_prev, inlier_mask)
 
-            # 2. Dedicated Top-Down Trajectory Map
+        # Encode camera JPEG at lower quality for speed
+        ret_cam, buf_cam = cv2.imencode(".jpg", vis_camera, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        if ret_cam:
+            camera_bytes = buf_cam.tobytes()
+
+        _frame_count += 1
+        if _frame_count % _VIS_EVERY == 0:
+            # --- Trajectory & occupancy (heavy renders — throttled) ---
             map_traj = visualizer.update_map(slam.get_trajectory())
+            occupancy_map = slam.get_occupancy_grid_image(out_size=(320, 320))
 
-            # 3. Dedicated 2D Occupancy Grid Map
-            occupancy_map = slam.get_occupancy_grid_image(out_size=(360, 360))
-
-            # 4. Composite (Combined side-by-side)
-            composite = np.hstack([vis_camera, map_traj, occupancy_map])
-
-            # Update telemetry state
-            pos = slam.get_current_position()
-            pipeline_state["frame_id"] = frame_id
-            pipeline_state["fps"] = round(fps, 1)
-            pipeline_state["status"] = final_status
-            pipeline_state["inliers"] = metrics["inliers"]
-            pipeline_state["total_features"] = metrics["num_features"]
-            pipeline_state["position"] = [round(pos[0], 2), round(pos[1], 2), round(pos[2], 2)]
-            pipeline_state["keyframes"] = metrics["total_keyframes"]
-            pipeline_state["landmarks_3d"] = metrics["total_3d_landmarks"]
-            pipeline_state["grid_explored_pct"] = metrics["grid_explored_pct"]
-            pipeline_state["loop_closures"] = metrics["loop_closures"]
-
-            # Encode individual JPEG buffers
-            ret_cam, buf_cam = cv2.imencode(".jpg", vis_camera, [cv2.IMWRITE_JPEG_QUALITY, 85])
-            if ret_cam:
-                camera_bytes = buf_cam.tobytes()
-
-            ret_traj, buf_traj = cv2.imencode(".jpg", map_traj, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            ret_traj, buf_traj = cv2.imencode(".jpg", map_traj, [cv2.IMWRITE_JPEG_QUALITY, 70])
             if ret_traj:
                 trajectory_bytes = buf_traj.tobytes()
 
-            ret_occ, buf_occ = cv2.imencode(".jpg", occupancy_map, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            ret_occ, buf_occ = cv2.imencode(".jpg", occupancy_map, [cv2.IMWRITE_JPEG_QUALITY, 70])
             if ret_occ:
                 occupancy_bytes = buf_occ.tobytes()
 
-            ret_comp, buf_comp = cv2.imencode(".jpg", composite, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            # Composite: scale camera down to match occupancy size for fast hstack
+            cam_small = cv2.resize(vis_camera, (320, 320))
+            traj_small = cv2.resize(map_traj, (320, 320))
+            composite = np.hstack([cam_small, traj_small, occupancy_map])
+            ret_comp, buf_comp = cv2.imencode(".jpg", composite, [cv2.IMWRITE_JPEG_QUALITY, 65])
             if ret_comp:
                 composite_bytes = buf_comp.tobytes()
 
-        time.sleep(0.005)
+        # --- Update telemetry state ---
+        pos = slam.get_current_position()
+        pipeline_state["frame_id"] = frame_id
+        pipeline_state["fps"] = round(fps, 1)
+        pipeline_state["status"] = final_status
+        pipeline_state["inliers"] = metrics["inliers"]
+        pipeline_state["total_features"] = metrics["num_features"]
+        pipeline_state["position"] = [round(pos[0], 2), round(pos[1], 2), round(pos[2], 2)]
+        pipeline_state["keyframes"] = metrics["total_keyframes"]
+        pipeline_state["landmarks_3d"] = metrics["total_3d_landmarks"]
+        pipeline_state["grid_explored_pct"] = metrics["grid_explored_pct"]
+        pipeline_state["loop_closures"] = metrics["loop_closures"]
 
 
 # ==============================================================================
@@ -573,7 +573,7 @@ PAGE_MASTER = """
                         `).join('');
                     }
                 });
-        }, 200);
+        }, 500);
     </script>
 </body>
 </html>
@@ -661,7 +661,7 @@ PAGE_CAMERA = """
                 document.getElementById('cam-fps').innerText = d.fps + ' FPS';
                 document.getElementById('cam-inliers').innerText = d.inliers + ' / ' + d.total_features;
             });
-        }, 200);
+        }, 500);
         function togglePause() { fetch('/api/pause', { method: 'POST' }); }
         function resetPath() { fetch('/api/reset', { method: 'POST' }); }
     </script>
@@ -745,7 +745,7 @@ PAGE_TRAJECTORY = """
                 document.getElementById('pos-y').innerText = d.position[1].toFixed(2);
                 document.getElementById('pos-z').innerText = d.position[2].toFixed(2);
             });
-        }, 200);
+        }, 500);
         function togglePause() { fetch('/api/pause', { method: 'POST' }); }
         function resetPath() { fetch('/api/reset', { method: 'POST' }); }
     </script>
@@ -828,7 +828,7 @@ PAGE_OCCUPANCY = """
                 document.getElementById('top-fps').innerText = d.fps + ' FPS';
                 document.getElementById('grid-pct').innerText = d.grid_explored_pct + '% Explored';
             });
-        }, 200);
+        }, 500);
         function togglePause() { fetch('/api/pause', { method: 'POST' }); }
         function resetPath() { fetch('/api/reset', { method: 'POST' }); }
     </script>
@@ -1048,7 +1048,7 @@ PAGE_TELEMETRY = """
                 document.getElementById('tel-explored').innerText = d.grid_explored_pct + '%';
                 document.getElementById('tel-surv-count').innerText = d.survivors ? d.survivors.length : 0;
             });
-        }, 200);
+        }, 500);
         function togglePause() { fetch('/api/pause', { method: 'POST' }); }
         function resetPath() { fetch('/api/reset', { method: 'POST' }); }
     </script>
@@ -1088,30 +1088,37 @@ def page_telemetry():
 # ==============================================================================
 # Flask Routes: Video Streams
 # ==============================================================================
-def stream_generator(frame_buffer_attr: str):
-    while pipeline_state["running"]:
-        data = globals().get(frame_buffer_attr)
-        if data is not None:
-            yield (b"--frame\r\n"
-                   b"Content-Type: image/jpeg\r\n\r\n" + data + b"\r\n")
-        time.sleep(0.03)
+def stream_generator(frame_buffer_attr: str, min_interval: float = 0.04):
+    last_sent = None
+    try:
+        while pipeline_state["running"]:
+            data = globals().get(frame_buffer_attr)
+            if data is not None and data is not last_sent:
+                last_sent = data
+                yield (b"--frame\r\n"
+                       b"Content-Type: image/jpeg\r\n\r\n" + data + b"\r\n")
+                time.sleep(min_interval)
+            else:
+                time.sleep(0.015)
+    except (GeneratorExit, ConnectionResetError, BrokenPipeError):
+        pass
 
 @app.route("/stream/camera")
 def stream_camera():
-    return Response(stream_generator("camera_bytes"), mimetype="multipart/x-mixed-replace; boundary=frame")
+    return Response(stream_generator("camera_bytes", min_interval=0.04), mimetype="multipart/x-mixed-replace; boundary=frame")
 
 @app.route("/stream/trajectory")
 def stream_trajectory():
-    return Response(stream_generator("trajectory_bytes"), mimetype="multipart/x-mixed-replace; boundary=frame")
+    return Response(stream_generator("trajectory_bytes", min_interval=0.10), mimetype="multipart/x-mixed-replace; boundary=frame")
 
 @app.route("/stream/occupancy")
 def stream_occupancy():
-    return Response(stream_generator("occupancy_bytes"), mimetype="multipart/x-mixed-replace; boundary=frame")
+    return Response(stream_generator("occupancy_bytes", min_interval=0.12), mimetype="multipart/x-mixed-replace; boundary=frame")
 
 @app.route("/stream/composite")
 @app.route("/video_feed")
 def stream_composite():
-    return Response(stream_generator("composite_bytes"), mimetype="multipart/x-mixed-replace; boundary=frame")
+    return Response(stream_generator("composite_bytes", min_interval=0.05), mimetype="multipart/x-mixed-replace; boundary=frame")
 
 
 # ==============================================================================
@@ -1120,6 +1127,10 @@ def stream_composite():
 @app.route("/api/telemetry")
 def get_telemetry():
     return jsonify(pipeline_state)
+
+@app.route("/api/survivors")
+def get_survivors():
+    return jsonify(pipeline_state.get("survivors", []))
 
 @app.route("/api/pause", methods=["POST"])
 def toggle_pause():

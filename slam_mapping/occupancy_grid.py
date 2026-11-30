@@ -130,6 +130,37 @@ class OccupancyGrid2D:
             pt_x, pt_y, pt_z = pt[0], pt[1], pt[2]
             self.update_ray(cam_x, cam_z, pt_x, pt_z)
 
+    def add_laserscan(
+        self,
+        sensor_x: float,
+        sensor_z: float,
+        sensor_yaw: float,
+        ranges: np.ndarray,
+        angle_min: float = -np.pi,
+        angle_increment: float = 2.0 * np.pi / 360.0,
+        range_min: float = 0.15,
+        range_max: float = 12.0,
+        subsample_step: int = 2,
+    ) -> None:
+        """Project 360-degree LiDAR laser scan ranges into 2D ground plane and raycast."""
+        if ranges is None or len(ranges) == 0:
+            return
+
+        num_pts = len(ranges)
+        for i in range(0, num_pts, max(1, subsample_step)):
+            r = ranges[i]
+            if not np.isfinite(r):
+                continue
+            theta = sensor_yaw + angle_min + i * angle_increment
+            if range_min <= r <= range_max:
+                obs_x = sensor_x + r * np.cos(theta)
+                obs_z = sensor_z + r * np.sin(theta)
+                self.update_ray(sensor_x, sensor_z, obs_x, obs_z)
+            elif r > range_max:
+                free_x = sensor_x + range_max * np.cos(theta)
+                free_z = sensor_z + range_max * np.sin(theta)
+                self.update_ray(sensor_x, sensor_z, free_x, free_z)
+
     def pin_survivor(self, x: float, z: float) -> Tuple[int, int]:
         """Mark a confirmed survivor location on the 2D occupancy grid."""
         gx, gz = self.world_to_grid(x, z)

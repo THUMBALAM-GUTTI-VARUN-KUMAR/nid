@@ -15,26 +15,26 @@ camera:
 processing:
   # Frame decimation: skip N frames (0 = process every frame)
   skip_frames: 0
-  # Max processing rate (FPS cap, set to 0 for unlimited)
-  max_fps: 30
+  # Max processing rate (FPS cap, set to 0 for unlimited — let CPU run free)
+  max_fps: 0
 
 tracking:
   # Method: "GFTT_KLT" (Shi-Tomasi + Lucas-Kanade Optical Flow) or "ORB"
   # GFTT_KLT is recommended for low-end CPU: highly efficient and smooth temporal tracking
   method: "GFTT_KLT"
-  max_features: 350
-  min_features_threshold: 120
-  quality_level: 0.01
-  min_distance: 10.0
-  klt_win_size: [21, 21]
-  klt_max_level: 3
+  max_features: 200          # Reduced from 350 → faster detection+tracking per frame
+  min_features_threshold: 80
+  quality_level: 0.015       # Slightly higher threshold → fewer but stronger corners
+  min_distance: 12.0
+  klt_win_size: [19, 19]     # Slightly smaller window → faster optical flow
+  klt_max_level: 2           # 2 pyramid levels instead of 3 → saves ~30% KLT time
 
 odometry:
   # Essential matrix RANSAC parameters
   ransac_prob: 0.999
   ransac_threshold_px: 1.0
-  min_inliers_count: 25
-  min_inlier_ratio: 0.35
+  min_inliers_count: 20
+  min_inlier_ratio: 0.30
   # Minimum average feature displacement (pixels) to avoid degenerate pose recovery
   min_mean_flow_px: 0.8
 

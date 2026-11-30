@@ -1,0 +1,47 @@
+# ROS 2 Jazzy slam_toolbox 2D Occupancy Grid Mapping Settings
+# Optimized for 360-Degree LD19 LiDAR on Raspberry Pi 4B / Ubuntu 24.04
+slam_toolbox:
+  ros__parameters:
+    # Solver Plugin
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY
+    ceres_preconditioner: JACOBI
+    ceres_trust_strategy: LEVENBERG_MARQUARDT
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    ceres_loss_function: None
+
+    # ROS Frames
+    odom_frame: odom
+    map_frame: map
+    base_frame: base_link
+    scan_topic: /scan
+    use_map_saver: true
+    mode: mapping
+
+    # 360-Degree LiDAR Mapping Geometry
+    resolution: 0.05               # 5 cm grid cell size per NIDAR competition blueprint
+    max_laser_range: 12.0          # LD19 LiDAR 12m maximum reliable range
+    min_laser_range: 0.15          # Reject self-reflections inside drone frame
+    minimum_time_interval: 0.10    # 10 Hz map update throttle
+    transform_timeout: 0.20
+    tf_buffer_duration: 30.0
+    stack_size_to_use: 40000000    # Memory guard for Pi 4B 4GB RAM
+
+    # Matcher and Correlation Settings
+    correlation_search_space_dimension: 0.5
+    correlation_search_space_resolution: 0.01
+    correlation_search_space_smear_deviation: 0.1
+    loop_search_space_dimension: 8.0
+    loop_search_space_resolution: 0.05
+    loop_search_space_smear_deviation: 0.03
+    scan_buffer_size: 15
+    scan_buffer_maximum_scan_distance: 12.0
+    link_match_minimum_response_fine: 0.1
+    link_scan_maximum_distance: 1.5
+    loop_match_minimum_chain_size: 10
+    loop_match_maximum_variance_coarse: 3.0
+    loop_match_minimum_response_coarse: 0.35
+    loop_match_minimum_response_fine: 0.45
+
+    # Map output throttling
+    map_update_interval: 1.0       # Publish map to /map at 1.0 Hz

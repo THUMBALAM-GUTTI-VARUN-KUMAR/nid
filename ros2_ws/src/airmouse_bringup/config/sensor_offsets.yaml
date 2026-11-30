@@ -1,0 +1,35 @@
+# Physical sensor mounting offsets relative to drone center (base_link)
+# Reference: NIDAR AirMouse Blueprint & x500_airmouse.sdf
+sensor_offsets:
+  # 360-Degree LD19 LiDAR (top center forward)
+  lidar:
+    parent_frame: "base_link"
+    child_frame: "laser_link"
+    x: 0.12
+    y: 0.00
+    z: 0.26
+    roll: 0.00
+    pitch: 0.00
+    yaw: 0.00
+
+  # Front Survivor Detection Camera
+  camera:
+    parent_frame: "base_link"
+    child_frame: "camera_link"
+    x: 0.12
+    y: 0.00
+    z: 0.02
+    roll: 0.00
+    pitch: 0.00
+    yaw: 0.00
+
+  # Downward Benewake TF-Luna Rangefinder
+  rangefinder:
+    parent_frame: "base_link"
+    child_frame: "rangefinder_link"
+    x: 0.00
+    y: 0.00
+    z: -0.03
+    roll: 0.00
+    pitch: 1.570796  # Directed downward to ground
+    yaw: 0.00

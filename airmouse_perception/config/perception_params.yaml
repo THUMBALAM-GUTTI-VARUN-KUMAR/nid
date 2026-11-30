@@ -1,0 +1,21 @@
+/**:
+  ros__parameters:
+    camera_width: 640
+    camera_height: 360
+    camera_fps: 15.0
+    camera_device_id: 0
+    
+    # Benewake TF-Luna Downward Rangefinder
+    tfluna_min_range_m: 0.05
+    tfluna_max_range_m: 8.0
+    tfluna_serial_port: "/dev/ttyUSB0"
+    tfluna_baudrate: 115200
+
+    # 360 LD19 LiDAR Obstacle Detection Parameters
+    lidar_scan_topic: "/scan"
+    stop_distance_m: 0.65
+    slowdown_distance_m: 1.20
+    critical_distance_m: 0.40
+    front_cone_half_angle_deg: 45.0
+    side_cone_half_angle_deg: 45.0
+    rear_cone_half_angle_deg: 45.0

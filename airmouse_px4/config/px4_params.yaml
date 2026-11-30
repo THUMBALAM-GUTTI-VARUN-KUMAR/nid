@@ -1,0 +1,9 @@
+/**:
+  ros__parameters:
+    battery_warning_voltage: 10.5
+    battery_critical_voltage: 10.0
+    setpoint_rate_hz: 20.0
+    max_horizontal_speed_mps: 1.2
+    max_vertical_speed_mps: 0.8
+    takeoff_altitude_m: 1.2
+    offboard_heartbeat_timeout_s: 0.5

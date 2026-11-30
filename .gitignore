@@ -2,9 +2,14 @@
 ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
+build/
+install/
+log/
 
 # Python cache
 __pycache__/
+*/__pycache__/
+*/*/__pycache__/
 *.pyc
 *.pyo
 .pytest_cache/
