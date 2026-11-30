@@ -1,3 +1,6 @@
+#!/usr/bin/env python3
+"""Launch pure 360 LiDAR 2D Occupancy Grid Mapping & SLAM Node (Zero Camera Required)."""
+
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -10,46 +13,35 @@ from launch.conditions import IfCondition
 def generate_launch_description():
     pkg_share = get_package_share_directory('slam_mapping')
     rviz_config_path = os.path.join(pkg_share, 'rviz', 'slam_view.rviz')
+    config_file = os.path.join(pkg_share, 'config', 'slam_params.yaml')
 
-    # Arguments
-    use_rviz_arg = DeclareLaunchArgument('use_rviz', default_value='false', description='Launch RViz2')
-    launch_video_arg = DeclareLaunchArgument('launch_video', default_value='true', description='Launch video publisher node')
-    video_source_arg = DeclareLaunchArgument('video_source', default_value='data/indoor_test.mp4', description='Video source')
+    use_rviz_arg = DeclareLaunchArgument(
+        'use_rviz', default_value='false', description='Launch RViz2 Visualizer'
+    )
 
-    # SLAM Node
+    # Pure 360 LiDAR 2D Mapping & SLAM Node
     slam_node = Node(
         package='slam_mapping',
         executable='slam_node',
         name='slam_mapping_node',
         output='screen',
-        parameters=[{
-            'fx': 500.0,
-            'fy': 500.0,
-            'cx': 320.0,
-            'cy': 180.0,
-            'max_features': 150,
-            'min_features': 60,
-            'grid_resolution': 0.35,
-            'step_scale': 0.05,
+        parameters=[config_file] if os.path.exists(config_file) else [{
+            'grid_resolution': 0.05,
+            'grid_width_cells': 300,
+            'grid_height_cells': 300,
+            'max_laser_range': 12.0,
+            'min_laser_range': 0.15,
             'map_publish_frequency_hz': 1.0,
-        }],
+            'map_frame_id': 'map',
+            'base_frame_id': 'base_link',
+            'laser_frame_id': 'laser_link',
+            'laser_offset_x': 0.12,
+            'laser_offset_y': 0.00,
+            'laser_offset_z': 0.26,
+        }]
     )
 
-    # Video Publisher Node (for testing)
-    video_node = Node(
-        package='slam_mapping',
-        executable='video_publisher',
-        name='video_publisher_node',
-        output='screen',
-        condition=IfCondition(LaunchConfiguration('launch_video')),
-        parameters=[{
-            'video_source': LaunchConfiguration('video_source'),
-            'fps': 30.0,
-            'loop': True,
-        }],
-    )
-
-    # RViz2 Node
+    # Optional RViz2
     rviz_node = Node(
         package='rviz2',
         executable='rviz2',
@@ -60,9 +52,6 @@ def generate_launch_description():
 
     return LaunchDescription([
         use_rviz_arg,
-        launch_video_arg,
-        video_source_arg,
         slam_node,
-        video_node,
         rviz_node,
     ])

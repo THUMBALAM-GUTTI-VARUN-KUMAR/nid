@@ -1,12 +1,16 @@
+# 360-Degree LiDAR 2D Occupancy Grid Mapping & SLAM Parameters
+# Pure LiDAR Mapping (Zero Camera Dependency)
 slam_mapping_node:
   ros__parameters:
-    fx: 500.0
-    fy: 500.0
-    cx: 320.0
-    cy: 180.0
-    max_features: 150
-    min_features: 60
-    grid_resolution: 0.35
-    map_publish_frequency_hz: 1.0
+    grid_resolution: 0.05            # 5 cm grid cell resolution
+    grid_width_cells: 300            # 15m x 15m arena coverage
+    grid_height_cells: 300
+    max_laser_range: 12.0            # LD19 LiDAR 12m reliable range
+    min_laser_range: 0.15            # Reject drone chassis reflections
+    map_publish_frequency_hz: 1.0    # 1.0 Hz map broadcast to /map
     map_frame_id: "map"
     base_frame_id: "base_link"
+    laser_frame_id: "laser_link"
+    laser_offset_x: 0.12             # Mounting position relative to drone center
+    laser_offset_y: 0.00
+    laser_offset_z: 0.26
